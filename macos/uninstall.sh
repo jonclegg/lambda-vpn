@@ -9,7 +9,7 @@ if [[ -L "$app" || ( -e "$app" && "$(plutil -extract CFBundleIdentifier raw "$ap
     echo "Refusing to replace or remove an unrelated app at $app" >&2
     exit 1
 fi
-if [[ -S /var/run/lambda-vpn-routes.sock ]]; then
+if [[ -S /var/run/lambda-vpn-routes.sock || -e /var/run/lambda-vpn.pf ]]; then
     echo "Disconnect Lambda VPN before changing the service." >&2
     exit 1
 fi

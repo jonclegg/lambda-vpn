@@ -63,6 +63,9 @@ func TestProviders(t *testing.T) {
 		t.Fatal("wrong provider configuration")
 	}
 	status := c.request(t.Context(), "status", "")
+	if status.Hosts["eu-north-1"] != "abc.lambda-url.eu-north-1.on.aws" || status.Hosts["europe-north2"] != "vpn-123.europe-north2.run.app" {
+		t.Fatal("expected only validated host names for latency checks")
+	}
 	encoded, err := json.Marshal(status)
 	if err != nil || strings.Contains(string(encoded), key) || status.Providers["eu-north-1"] != "AWS" || status.Providers["europe-north2"] != "Google Cloud" {
 		t.Fatal("invalid provider status")

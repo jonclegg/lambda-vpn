@@ -99,6 +99,7 @@ type tunnel struct {
 	closeOnce  sync.Once
 	closeError error
 	routes     scopedRoutes
+	filtering  bool
 }
 
 func Open(region string) (io.ReadWriteCloser, error) {
@@ -139,6 +140,10 @@ func (device *tunnel) configure(name string) error {
 	if err != nil {
 		return err
 	}
+	if err := systemFilter().install(name); err != nil {
+		return err
+	}
+	device.filtering = true
 	device.routes = scopedRoutes{physical: physical.Name, gateway: gateway, command: run}
 	if err = device.routes.add(); err != nil {
 		return err
@@ -225,6 +230,9 @@ func (device *tunnel) Close() error {
 			C.removeResolver(device.resolver)
 		}
 		device.closeError = errors.Join(device.file.Close(), device.routes.remove())
+		if device.filtering {
+			device.closeError = errors.Join(device.closeError, systemFilter().remove())
+		}
 	})
 	return device.closeError
 }

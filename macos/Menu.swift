@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import Darwin
+import Network
 
 struct Status: Decodable, Sendable, Equatable {
     let state: String
@@ -8,6 +9,7 @@ struct Status: Decodable, Sendable, Equatable {
     let message: String?
     let regions: [String: String]?
     var providers: [String: String]? = nil
+    var hosts: [String: String]? = nil
 
     func provider(for region: String) -> String {
         providers?[region] ?? "AWS"
@@ -96,6 +98,70 @@ final class Connection: ObservableObject {
     var connected: Bool { status.state == "on" && command == nil }
     var flag: String? { connected ? status.region.flatMap { locations[$0]?.flag } : nil }
 
+    @Published private(set) var measuring = false
+    @Published private(set) var latency: [String: Int]?
+    private var probes: [String: NWConnection] = [:]
+    private var timeout: Task<Void, Never>?
+
+    var canMeasure: Bool {
+        status.state == "off" && command == nil && visibleRegions.contains { status.hosts?[$0.key] != nil }
+    }
+
+    var fastest: String? {
+        guard canMeasure, !measuring, let latency else { return nil }
+        return Self.fastestRegion(in: latency)
+    }
+
+    static func fastestRegion(in latency: [String: Int]) -> String? {
+        latency.min { ($0.value, $0.key) < ($1.value, $1.key) }?.key
+    }
+
+    func testLatency(port: NWEndpoint.Port = .https) {
+        guard canMeasure, !measuring else { return }
+        latency = [:]
+        measuring = true
+        for (region, _) in visibleRegions {
+            guard let host = status.hosts?[region] else { continue }
+            let parameters = NWParameters.tcp
+            (parameters.defaultProtocolStack.internetProtocol as? NWProtocolIP.Options)?.version = .v4
+            let probe = NWConnection(host: NWEndpoint.Host(host), port: port, using: parameters)
+            probes[region] = probe
+            let start = DispatchTime.now()
+            probe.stateUpdateHandler = { [weak self, weak probe] state in
+                let elapsed = DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds
+                DispatchQueue.main.async { [weak self, weak probe] in
+                    guard let self, let probe, self.probes[region] === probe else { return }
+                    switch state {
+                    case .ready:
+                        self.latency?[region] = max(1, Int(elapsed / 1_000_000))
+                    case .failed, .cancelled: break
+                    default: return
+                    }
+                    self.probes.removeValue(forKey: region)?.cancel()
+                    if self.probes.isEmpty { self.stopProbes() }
+                }
+            }
+            probe.start(queue: .global(qos: .userInitiated))
+        }
+        timeout = Task {
+            try? await Task.sleep(for: .seconds(4))
+            if !Task.isCancelled { stopProbes() }
+        }
+    }
+
+    private func stopProbes() {
+        timeout?.cancel()
+        timeout = nil
+        for probe in probes.values { probe.cancel() }
+        probes.removeAll()
+        measuring = false
+    }
+
+    func clearLatency() {
+        if measuring { stopProbes() }
+        if latency != nil { latency = nil }
+    }
+
     static func describeExit(_ trace: String, region: String) -> String {
         guard let line = trace.split(whereSeparator: \.isNewline).first(where: { $0.hasPrefix("loc=") }),
               line.count == 6 else { return "Couldn’t verify the exit country." }
@@ -179,6 +245,7 @@ final class Connection: ObservableObject {
         guard ready, name != provider else { return }
         let choices = regions(for: name)
         if let match = choices.first(where: { $0.value == country }) ?? choices.first {
+            clearLatency()
             remember(match.key)
         }
     }
@@ -198,6 +265,7 @@ final class Connection: ObservableObject {
     func apply(_ result: Status) {
         guard result != status else { return }
         if result.state != "on" || status.region != result.region { clearCheck() }
+        clearLatency()
         status = result
         if let region = result.region, !region.isEmpty {
             remember(region)
@@ -214,7 +282,7 @@ final class Connection: ObservableObject {
         } else if command != nil { return }
         generation += 1
         let ticket = generation
-        if action == "status" { polling = true } else { clearCheck(); command = action }
+        if action == "status" { polling = true } else { clearCheck(); clearLatency(); command = action }
         let region = selection
         Task {
             let result = await Task.detached {
@@ -242,6 +310,7 @@ struct LocationRow: View {
     let region: String
     let country: String
     let selected: Bool
+    let timing: String?
     @State private var hovered = false
 
     var body: some View {
@@ -249,7 +318,10 @@ struct LocationRow: View {
             Text(locations[region]?.flag ?? "🌐").font(.system(size: 19))
             Text(country).fontWeight(selected ? .semibold : .regular)
             Spacer()
-            if let city = locations[region]?.city, city != country {
+            if let timing {
+                Text(timing).font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                    .help(locations[region]?.city ?? region)
+            } else if let city = locations[region]?.city, city != country {
                 Text(city).font(.caption).foregroundStyle(.secondary)
             }
             Image(systemName: "checkmark").fontWeight(.semibold)
@@ -303,7 +375,20 @@ struct Panel: View {
                 Text(connection.checkResult ?? (connection.active ? "Disconnect to change location" : "Location"))
                     .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
                 Spacer()
-                if connection.connected {
+                if connection.canMeasure {
+                    if connection.measuring {
+                        Text("Testing…").font(.callout).foregroundStyle(.secondary)
+                    } else {
+                        if let fastest = connection.fastest {
+                            Button("Use fastest") { connection.select(fastest) }
+                                .buttonStyle(.link).font(.callout)
+                                .help("Select " + (connection.status.regions?[fastest] ?? fastest) + " without connecting")
+                        }
+                        Button(connection.latency == nil ? "Test latency" : "Retest") { connection.testLatency() }
+                            .buttonStyle(.link).font(.callout)
+                            .help("Time DNS and TCP setup to each service. This does not test speed through the VPN.")
+                    }
+                } else if connection.connected {
                     Button("Check exit") { connection.checkExit() }
                         .buttonStyle(.link).font(.callout)
                         .help("Check the country Cloudflare sees for this HTTPS request")
@@ -313,7 +398,10 @@ struct Panel: View {
                 VStack(spacing: 1) {
                     ForEach(connection.visibleRegions, id: \.key) { region, country in
                         Button { connection.select(region) } label: {
-                            LocationRow(region: region, country: country, selected: connection.selection == region)
+                            LocationRow(region: region, country: country, selected: connection.selection == region,
+                                        timing: connection.latency.map { times in
+                                            times[region].map { "\($0) ms" } ?? (connection.measuring ? "…" : "Unavailable")
+                                        })
                         }
                         .buttonStyle(.plain).disabled(!connection.ready)
                         .accessibilityAddTraits(connection.selection == region ? .isSelected : [])
@@ -395,7 +483,10 @@ final class Menu: NSObject, NSApplicationDelegate {
         content.autoresizingMask = [.width, .height]
         background.addSubview(content)
         panel.contentView = background
-        panel.onDismiss = { [weak self] in self?.connection.clearCheck() }
+        panel.onDismiss = { [weak self] in
+            self?.connection.clearCheck()
+            self?.connection.clearLatency()
+        }
         item.button?.sendAction(on: .leftMouseDown)
         item.button?.target = self
         item.button?.action = #selector(togglePanel)

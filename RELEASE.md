@@ -71,3 +71,15 @@ configure the desired regions using [the setup guide](docs/google.md).
 No AWS redeployment is required. Compute rates are unchanged. Replacement
 sessions can briefly overlap. The two full checks together should cost
 under $0.20 before allowances at the example rates, plus data transfer.
+
+# 2026-12-19 · [PR #10](https://github.com/jonclegg/lambda-vpn/pull/10)
+
+Test latency while disconnected and select the quickest responding location
+for your provider. The test does not start an exit. New packet filter rules
+block ordinary apps from sending TCP, UDP and ping outside the tunnel,
+including to local devices. Privileged IPv4 sockets remain exempt.
+
+Existing users should disconnect and run the full Mac installer once. No
+cloud update is needed. For a fresh installation run `python3 setup.py`
+and review the proposed deployment. Estimated connected compute in Stockholm
+is $0.013 per hour on AWS or $0.091 on Google Cloud, plus data and storage.
