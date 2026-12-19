@@ -65,6 +65,13 @@ To deploy fewer locations, append the region names to both the deploy and
 configure commands. For example, add `europe-north2 europe-west2` to choose
 Sweden and the United Kingdom. Omitted exits stay in place.
 
+If Google refuses to initialize a region because of a quota, configure the
+successful regions by name. You can also split the locations across billing-enabled
+projects. Run setup once per project, then deploy and configure only that
+project’s regions with the same Google user. Each project has its own key
+and image repository. Configure all projects before installing the app once.
+Configuring the same region again replaces its previous entry.
+
 The [image script](../infra/google/image.sh) builds `./cmd/googleexit` for
 Linux AMD64. It uses crane to push one image running as user 65532 to the
 Stockholm repository, without Docker. The regional services use secret
@@ -95,7 +102,10 @@ bash infra/google/deploy.sh configure "$project" "$vpn_user" &&
   bash macos/install.sh "$HOME/Library/Application Support/Lambda VPN/config.json"
 ```
 
-The script checks all selected URLs before saving. It reads the shared key
+The script checks all selected URLs before saving. It verifies that the named
+user and key reach the VPN handler by sending a request without a WebSocket
+upgrade. The handler must reject that incomplete request with HTTP 400.
+The script reads the shared key
 directly from Secret Manager without printing it. Protect
 the user config and its installed copy at `/etc/lambda-vpn.json`. Both
 contain the key. Existing AWS locations stay in the config. Select the

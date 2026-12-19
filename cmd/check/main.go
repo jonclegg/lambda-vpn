@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptrace"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -82,6 +83,10 @@ func run() error {
 	}
 	duration := 90 * time.Second
 	full := os.Getenv("VPN_FULL_TEST") == "1"
+	country := os.Getenv("VPN_CHECK_COUNTRY")
+	if country != "" && (full || !regexp.MustCompile(`^[A-Z]{2}$`).MatchString(country)) {
+		return fmt.Errorf("use a two-letter VPN_CHECK_COUNTRY without VPN_FULL_TEST")
+	}
 	var lifetime time.Duration
 	if full {
 		config.Rotate, lifetime = 13*time.Minute, 15*time.Minute
@@ -156,10 +161,18 @@ func run() error {
 		body, err := io.ReadAll(response.Body)
 		fmt.Println(url, response.Status, len(body), time.Since(start))
 		if strings.HasSuffix(url, "/trace") {
+			found := false
 			for _, line := range strings.Split(string(body), "\n") {
 				if strings.HasPrefix(line, "loc=") {
 					fmt.Println("exit", line)
+					found = true
+					if country != "" && line != "loc="+country {
+						return fmt.Errorf("unexpected country")
+					}
 				}
+			}
+			if !found {
+				return fmt.Errorf("missing country")
 			}
 		}
 		if response.StatusCode != 200 {
@@ -171,6 +184,15 @@ func run() error {
 		if err := get(url); err != nil {
 			return err
 		}
+	}
+	if country != "" {
+		if config.GoogleCLI != "" {
+			if err := s.Ping(ctx, netip.MustParseAddr("8.8.8.8"), []byte{0, 1, 2, 3, 4, 5}); err != nil {
+				return err
+			}
+			fmt.Println("ICMP reply verified")
+		}
+		return nil
 	}
 	if full {
 		// Keep the exit active with sparse requests. Open the persistent connection

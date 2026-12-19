@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -72,5 +73,17 @@ func TestRestartBlocksNewConnection(t *testing.T) {
 	c := controller{settings: settings{Exits: map[string]exit{"eu-north-1": {}}}, status: status{State: "blocked", Region: "eu-north-1"}}
 	if state := c.request(t.Context(), "connect", "eu-north-1"); state.State != "blocked" || c.stop != nil {
 		t.Fatal("new connection replaced crash guard")
+	}
+}
+
+func TestDisconnectReportsRouteFailure(t *testing.T) {
+	c := controller{}
+	c.finish("eu-north-1", true, errors.Join(context.Canceled, releaseFailed))
+	if c.status.State != "blocked" || c.status.Region != "eu-north-1" || c.status.Message == "" {
+		t.Fatal("disconnect hid a route cleanup failure", c.status)
+	}
+	c.finish("eu-north-1", true, context.Canceled)
+	if c.status.State != "off" || c.status.Region != "" || c.status.Message != "" {
+		t.Fatal("successful disconnect did not clear the warning", c.status)
 	}
 }

@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-
 	"io"
 	"log"
 	"net"
@@ -44,6 +43,9 @@ type status struct {
 	Providers map[string]string `json:"providers"`
 	Regions   map[string]string `json:"regions"`
 }
+
+var releaseFailed = errors.New("could not release VPN routes")
+
 type controller struct {
 	sync.Mutex
 	settings settings
@@ -103,6 +105,23 @@ func (s settings) sessionConfig(region string) session.Config {
 	}
 	return config
 }
+
+func (c *controller) finish(region string, canceled bool, err error) {
+	c.status.State = "off"
+	c.status.Region = ""
+	c.status.Message = ""
+	if errors.Is(err, releaseFailed) {
+		c.status.State = "blocked"
+		c.status.Region = region
+		c.status.Message = "Could not release VPN routes. Disconnect again to retry."
+	} else if !canceled && err != nil {
+		c.status.Message = err.Error()
+		if !errors.Is(err, session.Idle) {
+			c.status.State = "error"
+		}
+	}
+}
+
 func (c *controller) request(ctx context.Context, action, region string) status {
 	c.Lock()
 	defer c.Unlock()
@@ -119,15 +138,7 @@ func (c *controller) request(ctx context.Context, action, region string) status 
 				err := c.run(run, region)
 				c.Lock()
 				defer c.Unlock()
-				c.status.State = "off"
-				c.status.Region = ""
-				c.status.Message = ""
-				if run.Err() == nil && err != nil {
-					c.status.Message = err.Error()
-					if !errors.Is(err, session.Idle) {
-						c.status.State = "error"
-					}
-				}
+				c.finish(region, run.Err() != nil, err)
 				cancel()
 				c.stop = nil
 				close(c.done)
@@ -170,7 +181,7 @@ func (c *controller) run(ctx context.Context, region string) error {
 	}
 	err = c.forward(ctx, cancel, s, device, ended, region)
 	if releaseError := mac.ReleaseRoutes(); releaseError != nil {
-		return errors.Join(err, releaseError)
+		return errors.Join(releaseFailed, err, releaseError)
 	}
 	return err
 }

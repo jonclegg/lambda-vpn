@@ -163,6 +163,9 @@ loss can delay later messages.
 
 The service asks macOS to send DNS requests through the tunnel to 1.1.1.1.
 Setup DNS, STUN and the Lambda HTTPS connection use the physical interface.
-Normal disconnect removes the temporary resolver and session routes. An abrupt
-service exit can leave interface-specific routes until the network resets.
+Normal disconnect removes the temporary resolver and session routes. A separate
+process holds the virtual interface if the packet service crashes. The
+restarted service reports **Blocked**. Switch off to restore the original
+routes, then reconnect. This protection depends on the route process staying
+alive.
 See [traffic limits](../README.md#what-to-know-before-relying-on-it).

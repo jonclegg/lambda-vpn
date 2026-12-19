@@ -240,6 +240,8 @@ func (s *Session) run(ctx context.Context, rolled func(), open func(context.Cont
 	current := s.active.Load()
 	defer func() { s.active.Store(nil); close(current.replaced); current.close() }()
 	var lastRecovery time.Time
+	disconnected := current.done
+	failures := 0
 	rotation := time.NewTimer(s.config.Rotate)
 	retry := 2 * time.Second
 	defer rotation.Stop()
@@ -256,13 +258,14 @@ func (s *Session) run(ctx context.Context, rolled func(), open func(context.Cont
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-current.done:
+		case <-disconnected:
 			if s.config.GoogleCLI != "" || time.Since(lastRecovery) < 30*time.Second {
 				return errors.New("exit connection closed")
 			}
+			disconnected = nil
 			lastRecovery = time.Now()
 		case failed := <-s.refresh:
-			if failed != current || time.Since(lastRecovery) < 30*time.Second {
+			if disconnected == nil || failed != current || time.Since(lastRecovery) < 30*time.Second {
 				continue
 			}
 			lastRecovery = time.Now()
@@ -283,7 +286,18 @@ func (s *Session) run(ctx context.Context, rolled func(), open func(context.Cont
 		}
 		next, err := open(ctx)
 		if err != nil {
-			log.Printf("handover failed, keeping current exit and retrying in %s: %v", retry, err)
+			select {
+			case <-current.done:
+				disconnected = nil
+			default:
+			}
+			if disconnected == nil {
+				failures++
+				if failures >= 3 {
+					return fmt.Errorf("exit recovery failed: %w", err)
+				}
+			}
+			log.Printf("exit replacement failed, retrying in %s: %v", retry, err)
 			rotation.Reset(retry)
 			retry = min(retry*2, 16*time.Second)
 			continue
@@ -296,6 +310,8 @@ func (s *Session) run(ctx context.Context, rolled func(), open func(context.Cont
 		draining = current
 		next.replaced = make(chan struct{})
 		current = next
+		disconnected = next.done
+		failures = 0
 		s.active.Store(next)
 		close(draining.replaced)
 		deadline = time.After(s.config.Drain)

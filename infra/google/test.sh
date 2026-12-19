@@ -33,13 +33,19 @@ echo "$*" >> "$TEST_DIRECTORY/commands"
 case "$*" in
     'secrets create '*) [[ $(cat) =~ ^[a-f0-9]{64}$ ]] ;;
     'secrets versions access '*) printf '%064d' 1 ;;
+    'auth print-identity-token '*) echo test-token ;;
     'projects describe '*) echo 123456789 ;;
 esac
 STUB
 printf '#!/bin/bash\nexit 1\n' > "$directory/docker-credential-gcloud"
 cat > "$directory/curl" <<'STUB'
 #!/bin/bash
-printf '%s' "${TEST_CODE:-403}"
+if [[ $* == *"--header @-"* ]]; then
+    grep -q "Authorization: Bearer test-token" || exit 1
+    printf '%s' "${AUTH_CODE:-400}"
+else
+    printf '%s' "${TEST_CODE:-403}"
+fi
 STUB
 chmod 700 "$directory"/{crane,gcloud,docker-credential-gcloud,curl}
 export PATH="$directory:$PATH" GOPROXY=off DOCKER_CONFIG="$directory"
@@ -52,6 +58,9 @@ url=$(bash infra/google/deploy.sh deploy test-project user@example.com)
 [[ $(grep -c '^run deploy ' "$directory/commands") == 9 ]]
 [[ $(grep -c '^run services add-iam-policy-binding ' "$directory/commands") == 9 ]]
 if HOME="$directory" TEST_CODE=404 bash infra/google/deploy.sh configure test-project user@example.com >/dev/null 2>&1; then
+    exit 1
+fi
+if HOME="$directory" AUTH_CODE=403 bash infra/google/deploy.sh configure test-project user@example.com >/dev/null 2>&1; then
     exit 1
 fi
 [[ ! -e "$directory/Library" ]]

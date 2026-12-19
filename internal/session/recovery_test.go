@@ -9,13 +9,13 @@ import (
 )
 
 func TestRecoverExit(t *testing.T) {
-	for _, failure := range []string{"timeout", "closed"} {
+	for _, failure := range []string{"timeout", "closed", "retry"} {
 		t.Run(failure, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), 6*time.Second)
 			defer cancel()
 			lost := make(chan struct{})
 			first := &link{done: lost, replaced: make(chan struct{}), close: func() {}, dial: func(context.Context, string, string, func()) (net.Conn, error) { return nil, context.DeadlineExceeded }}
-			if failure == "closed" {
+			if failure != "timeout" {
 				close(lost)
 			}
 			s := &Session{config: Config{Rotate: time.Hour, Drain: time.Minute, Idle: time.Minute}, refresh: make(chan *link, 1)}
@@ -27,7 +27,14 @@ func TestRecoverExit(t *testing.T) {
 			replacement := &link{close: func() {}, dial: func(context.Context, string, string, func()) (net.Conn, error) { return left, nil }}
 			done := make(chan error, 1)
 			go func() {
-				done <- s.run(ctx, func() {}, func(context.Context) (*link, error) { return replacement, nil })
+				attempt := 0
+				done <- s.run(ctx, func() {}, func(context.Context) (*link, error) {
+					attempt++
+					if failure == "retry" && attempt == 1 {
+						return nil, errors.New("transient failure")
+					}
+					return replacement, nil
+				})
 			}()
 			conn, err := s.Dial(ctx, "tcp", "1.1.1.1:443")
 			if err != nil || conn != left {
