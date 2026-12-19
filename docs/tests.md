@@ -150,3 +150,11 @@ connection survived each handover and both new requests succeeded. With a
 12-second test idle timer, the sessions ended 42.7 and 41.4 seconds after
 startup. These tests kept Mac routes unchanged. They exercise the renewal
 code without waiting the full 55 minutes.
+
+The installed daemon initially timed out during sign-in under load. After
+changing launchd scheduling, the system DNS check still stalled when the
+outer connection used IPv6. The Mac only reserves physical routes for IPv4.
+With the Cloud Run socket restricted to that path, the system-wide test
+passed. Cloudflare reported Sweden, example.com returned HTTP 200 in 1.12 s,
+the IPv6 check failed to connect as intended, and disconnect restored the
+original IPv4 route. The daemon reported nine AWS exits and one Google exit.

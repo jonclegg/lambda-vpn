@@ -70,11 +70,15 @@ func (c Config) userCommand(ctx context.Context, args ...string) ([]byte, error)
 	if err != nil {
 		return nil, err
 	}
+	if args[0] == c.GoogleCLI {
+		args = append([]string{"/usr/bin/env", "CLOUDSDK_CORE_DISABLE_FILE_LOGGING=true", "CLOUDSDK_CORE_DISABLE_USAGE_REPORTING=true"}, args...)
+	}
 	if os.Geteuid() == 0 {
 		// aws-vault must run in the logged-in user's keychain session.
 		args = append([]string{"/bin/launchctl", "asuser", account.Uid, "/usr/bin/sudo", "-n", "-H", "-u", "#" + account.Uid, "--"}, args...)
 	}
 	command := exec.CommandContext(ctx, args[0], args[1:]...)
+	command.WaitDelay = time.Second
 	command.Dir = account.HomeDir
 	command.Env = []string{"HOME=" + account.HomeDir, "PATH=/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin"}
 	return command.Output()

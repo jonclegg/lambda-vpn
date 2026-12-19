@@ -7,6 +7,7 @@ import (
 	"net"
 	"regexp"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/hashicorp/yamux"
@@ -35,6 +36,9 @@ func (c Config) openGoogle(ctx context.Context) (*link, error) {
 		return nil, err
 	}
 	output, err := c.userCommand(ctx, c.GoogleCLI, "auth", "print-identity-token", "--quiet")
+	if ctx.Err() != nil {
+		return nil, fmt.Errorf("Google sign-in: %w", ctx.Err())
+	}
 	token := strings.TrimSpace(string(output))
 	if err != nil || token == "" || strings.ContainsAny(token, " \t\r\n") {
 		return nil, errors.New("Google sign-in failed. Run gcloud auth login and try again.")
@@ -47,7 +51,7 @@ func (c Config) openGoogle(ctx context.Context) (*link, error) {
 	config.Header.Set("X-VPN-Key", c.GoogleKey)
 	// Use macOS DNS at startup and the active tunnel DNS on renewal.
 	// The daemon's Lambda resolver requires direct UDP to a public DNS server.
-	config.Dialer = &net.Dialer{Control: c.Control, Timeout: 12 * time.Second, Resolver: &net.Resolver{}}
+	config.Dialer = &net.Dialer{Control: c.googleControl, Timeout: 12 * time.Second, Resolver: &net.Resolver{}}
 	return connectGoogle(ctx, config)
 }
 
@@ -73,4 +77,16 @@ func connectGoogle(ctx context.Context, config *websocket.Config) (*link, error)
 		},
 		close: func() { socket.SetWriteDeadline(time.Now().Add(time.Second)); streams.Close() },
 	}, nil
+}
+
+// The Mac installs physical-interface bypass routes for IPv4 only. Decline
+// IPv6 before the handshake so the tunnel cannot route its own socket into utun.
+func (c Config) googleControl(network, address string, socket syscall.RawConn) error {
+	if network != "tcp4" {
+		return syscall.EAFNOSUPPORT
+	}
+	if c.Control == nil {
+		return nil
+	}
+	return c.Control(network, address, socket)
 }

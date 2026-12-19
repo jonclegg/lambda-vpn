@@ -45,7 +45,9 @@ func run(ctx context.Context, endpoint string) error {
 	var start time.Time
 	switch {
 	case strings.HasSuffix(address.Host, ".run.app"):
-		token, err := exec.CommandContext(ctx, "gcloud", "auth", "print-identity-token").Output()
+		command := exec.CommandContext(ctx, "gcloud", "auth", "print-identity-token", "--quiet")
+		command.Env = append(os.Environ(), "CLOUDSDK_CORE_DISABLE_FILE_LOGGING=true", "CLOUDSDK_CORE_DISABLE_USAGE_REPORTING=true")
+		token, err := command.Output()
 		if err != nil {
 			return err
 		}

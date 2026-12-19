@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -24,13 +25,14 @@ func TestGoogleCredentialCommand(t *testing.T) {
 set -eu
 test "$*" = "auth print-identity-token --quiet"
 test -z "${CLOUDSDK_AUTH_ACCESS_TOKEN:-}"
+test "$CLOUDSDK_CORE_DISABLE_FILE_LOGGING" = true
 test "$(id -u)" != 0
 echo fake-token
 `), 0700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("CLOUDSDK_AUTH_ACCESS_TOKEN", "sensitive")
-	config := Config{UID: os.Getuid()}
+	config := Config{UID: os.Getuid(), GoogleCLI: executable}
 	output, err := config.userCommand(t.Context(), executable, "auth", "print-identity-token", "--quiet")
 	if err != nil || string(output) != "fake-token\n" {
 		t.Fatal("credential command failed", err)
@@ -94,5 +96,16 @@ func TestGoogleClient(t *testing.T) {
 	case <-transport.done:
 	case <-ctx.Done():
 		t.Fatal("lost socket was not detected")
+	}
+}
+
+func TestGoogleUsesPhysicalIPv4(t *testing.T) {
+	called := false
+	config := Config{Control: func(network, address string, socket syscall.RawConn) error { called = true; return nil }}
+	if config.googleControl("tcp6", "[::1]:443", nil) == nil || called {
+		t.Fatal("unprotected IPv6 socket allowed")
+	}
+	if config.googleControl("tcp4", "1.1.1.1:443", nil) != nil || !called {
+		t.Fatal("IPv4 socket not protected")
 	}
 }
