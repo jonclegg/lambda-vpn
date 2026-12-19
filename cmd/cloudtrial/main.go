@@ -34,7 +34,7 @@ func main() {
 	}
 }
 
-type openStream func(byte) (net.Conn, error)
+type openStream func(context.Context, byte) (net.Conn, error)
 
 func run(ctx context.Context, endpoint string) error {
 	address, err := url.Parse(endpoint)
@@ -66,7 +66,13 @@ func run(ctx context.Context, endpoint string) error {
 			return err
 		}
 		defer streams.Close()
-		open = func(index byte) (net.Conn, error) {
+		open = func(ctx context.Context, index byte) (net.Conn, error) {
+			// A blocked yamux open has no individual cancellation API.
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			stop := context.AfterFunc(ctx, func() { socket.Close() })
+			defer stop()
 			stream, err := streams.Open()
 			if err != nil {
 				return nil, err
@@ -92,11 +98,11 @@ func run(ctx context.Context, endpoint string) error {
 		done := make(chan error, 1)
 		go func() { done <- vpn.Run(ctx, func() {}) }()
 		defer func() { stop(); <-done }()
-		open = func(index byte) (net.Conn, error) {
+		open = func(ctx context.Context, index byte) (net.Conn, error) {
 			if index == 'd' {
 				return vpn.Dial(ctx, "udp", "8.8.8.8:53")
 			}
-			ip, err := lookup(open, targets[index])
+			ip, err := lookup(ctx, open, targets[index], false)
 			if err != nil {
 				return nil, err
 			}
@@ -120,14 +126,14 @@ func run(ctx context.Context, endpoint string) error {
 		}
 	}
 	fmt.Println("HTTPS successes", success, "of 10")
-	_, dnsError := lookup(open, "example.com")
+	_, dnsError := lookup(ctx, open, "example.com", strings.HasSuffix(address.Host, ".run.app"))
 	if dnsError != nil {
 		fmt.Println("UDP DNS", dnsError)
 	} else {
 		fmt.Println("UDP DNS verified")
 	}
 	if strings.HasSuffix(address.Host, ".run.app") {
-		ping, err := open('p')
+		ping, err := open(ctx, 'p')
 		if err != nil {
 			return err
 		}
@@ -148,15 +154,22 @@ func run(ctx context.Context, endpoint string) error {
 }
 
 func fetch(ctx context.Context, open openStream, path string) error {
-	transport := &http.Transport{DisableKeepAlives: true, DialContext: func(_ context.Context, _, address string) (net.Conn, error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	transport := &http.Transport{DisableKeepAlives: true, DialContext: func(dialContext context.Context, _, address string) (net.Conn, error) {
 		for index, host := range targets {
 			if address == host+":443" {
-				return open(byte(index))
+				// net/http may detach the dial from the request deadline.
+				setup, cancelSetup := context.WithCancel(ctx)
+				defer cancelSetup()
+				stop := context.AfterFunc(dialContext, cancelSetup)
+				defer stop()
+				return open(setup, byte(index))
 			}
 		}
 		return nil, fmt.Errorf("unlisted destination")
 	}}
-	client := http.Client{Transport: transport, Timeout: 15 * time.Second}
+	client := http.Client{Transport: transport}
 	req, err := http.NewRequestWithContext(ctx, "GET", "https://"+path, nil)
 	if err != nil {
 		return err
@@ -222,23 +235,34 @@ func queryDNS(stream net.Conn) {
 	}
 }
 
-func lookup(open openStream, host string) (string, error) {
-	conn, err := open('d')
+func lookup(ctx context.Context, open openStream, host string, streamed bool) (string, error) {
+	conn, err := open(ctx, 'd')
 	if err != nil {
 		return "", err
 	}
 	defer conn.Close()
+	stop := context.AfterFunc(ctx, func() { conn.Close() })
+	defer stop()
 	conn.SetDeadline(time.Now().Add(6 * time.Second))
 	if _, err = conn.Write(question(host)); err != nil {
 		return "", err
 	}
 	data := make([]byte, 4096)
-	n, err := conn.Read(data)
+	if streamed {
+		data, err = io.ReadAll(io.LimitReader(conn, 4097))
+		if len(data) > 4096 {
+			return "", fmt.Errorf("oversized DNS reply")
+		}
+	} else {
+		var n int
+		n, err = conn.Read(data)
+		data = data[:n]
+	}
 	if err != nil {
 		return "", err
 	}
 	var result dnsmessage.Message
-	if err = result.Unpack(data[:n]); err != nil {
+	if err = result.Unpack(data); err != nil {
 		return "", err
 	}
 	if result.ID != 3947 || !result.Response {
