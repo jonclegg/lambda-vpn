@@ -19,7 +19,7 @@ plutil -lint macos/*.plist
 cp macos/Info.plist "$bundle/Contents/"
 swift macos/Icon.swift "$temporary/AppIcon.iconset"
 iconutil -c icns "$temporary/AppIcon.iconset" -o "$bundle/Contents/Resources/AppIcon.icns"
-swiftc -swift-version 6 -O macos/Menu.swift -o "$bundle/Contents/MacOS/Lambda VPN"
+swiftc -swift-version 6 -O macos/Menu.swift macos/main.swift -o "$bundle/Contents/MacOS/Lambda VPN"
 codesign --force --sign - --identifier com.jonclegg.lambda-vpn "$bundle"
 codesign --verify --strict "$bundle"
 go build -o "$output/stealthbox-vpn" ./cmd/daemon
