@@ -13,9 +13,11 @@
   <a href="RELEASE.md">Release notes</a>
 </p>
 
+## Get started
+
 <img align="right" src="docs/menu.png" width="300" alt="Lambda VPN menu with AWS selected, Sweden checked and the VPN off">
 
-## First install
+### First install
 
 On an Apple Silicon Mac, install the [tools for your provider](docs/setup.md#one-command-first-install)
 and sign in to your cloud account. From the repository root, run
@@ -28,7 +30,7 @@ Choose AWS, Google Cloud or both. Review the account, countries and costs
 before approving deployment. Already installed? [Update the Mac app and
 service](docs/setup.md#existing-installations) without redeploying your exits.
 
-## Connect
+### Connect
 
 1. Click **VPN** in the Mac menu bar.
 2. If both providers are available, pick one. Choose a country and turn on the switch.
