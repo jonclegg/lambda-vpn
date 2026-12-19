@@ -4,15 +4,19 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"golang.org/x/net/dns/dnsmessage"
 	"io"
 	"log"
 	"net"
 	"os"
+	"os/exec"
 	"os/signal"
 	"regexp"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -94,6 +98,9 @@ func (c *controller) request(ctx context.Context, action, region string) status 
 	case "disconnect":
 		if c.stop != nil {
 			c.stop()
+		} else {
+			c.status.State = "off"
+			c.status.Message = ""
 		}
 	}
 	return c.status
@@ -117,7 +124,50 @@ func (c *controller) run(ctx context.Context, region string) error {
 		return err
 	}
 	packets := make(chan error, 1)
-	go func() { packets <- stack.Run(ctx, device, s.Dial) }()
+	// Exercise the native system resolver with a unique name. Only accept a
+	// connection after seeing that exact query enter the tunnel.
+	probe := fmt.Sprintf("%x.example.com.", rand.Text()[:12])
+	seen := make(chan struct{})
+	failures := make(chan error, 1)
+	signal := sync.OnceFunc(func() { close(seen) })
+	go func() {
+		packets <- stack.Run(ctx, device, func(ctx context.Context, network, address string) (net.Conn, error) {
+			remote, err := s.Dial(ctx, network, address)
+			if err != nil && address == "1.1.1.1:53" {
+				select {
+				case failures <- err:
+				default:
+				}
+			}
+			if err == nil && network == "udp" && address == "1.1.1.1:53" {
+				return &dnsProbe{remote, probe, signal}, nil
+			}
+			return remote, err
+		})
+	}()
+	check, stop := context.WithTimeout(ctx, 5*time.Second)
+	defer stop()
+	go exec.CommandContext(check, "/usr/bin/dscacheutil", "-q", "host", "-a", "name", probe).Run()
+	select {
+	case <-seen:
+		stop()
+	case <-check.Done():
+		cancel()
+		packetError := <-packets
+		sessionError := <-ended
+		if sessionError != nil && !errors.Is(sessionError, context.Canceled) {
+			return sessionError
+		}
+		if packetError != nil && !errors.Is(packetError, context.Canceled) {
+			return packetError
+		}
+		select {
+		case failure := <-failures:
+			return fmt.Errorf("DNS flow: %w", failure)
+		default:
+		}
+		return errors.New("system DNS query did not enter VPN")
+	}
 	c.Lock()
 	c.status.State = "on"
 	c.Unlock()
@@ -152,13 +202,24 @@ func (c *controller) serve(ctx context.Context, conn net.Conn) {
 	}
 }
 func main() {
-	data, err := os.ReadFile("/etc/stealthbox-vpn.json")
+	path := "/etc/stealthbox-vpn.json"
+	validate := len(os.Args) == 3 && os.Args[1] == "-validate"
+	if validate {
+		path = os.Args[2]
+	}
+	data, err := os.ReadFile(path)
 	if err != nil {
 		log.Fatal(err)
 	}
 	c, err := load(data)
 	if err != nil {
 		log.Fatal(err)
+	}
+	if validate {
+		if c.settings.UID != os.Getuid() {
+			log.Fatal("config UID must match installer user")
+		}
+		return
 	}
 	net.DefaultResolver = &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
 		return (&net.Dialer{Control: mac.Protect}).DialContext(ctx, network+"4", "1.1.1.1:53")
@@ -196,4 +257,20 @@ func main() {
 	if done != nil {
 		<-done
 	}
+}
+
+type dnsProbe struct {
+	net.Conn
+	name   string
+	signal func()
+}
+
+func (p *dnsProbe) Write(b []byte) (int, error) {
+	var parser dnsmessage.Parser
+	if _, err := parser.Start(b); err == nil {
+		if question, err := parser.Question(); err == nil && strings.EqualFold(question.Name.String(), p.name) {
+			p.signal()
+		}
+	}
+	return p.Conn.Write(b)
 }

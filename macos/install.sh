@@ -9,6 +9,9 @@ cd "$(dirname "$0")/.."
 build=$(mktemp -d)
 trap 'rm -rf "$build"' EXIT
 go build -o "$build/stealthbox-vpn" ./cmd/daemon
+cp "$config" "$build/config.json"
+config="$build/config.json"
+"$build/stealthbox-vpn" -validate "$config"
 swiftc -swift-version 6 -O macos/Menu.swift -o "$build/stealthbox-menu"
 plutil -lint macos/*.plist
 

@@ -46,9 +46,39 @@ func TestPacketHeader(t *testing.T) {
 }
 
 func TestResolverPrecedence(t *testing.T) {
-	tunnelResolver := "resolver #1\n  nameserver[0] : 1.1.1.1\n"
+	tunnelResolver := "resolver #1\n  nameserver[0] : 1.1.1.1\n order : 1\n"
 	localResolver := "resolver #2\n  nameserver[0] : 192.168.0.1\n"
-	if !usingTunnelResolver(tunnelResolver+localResolver) || usingTunnelResolver(localResolver+tunnelResolver) || usingTunnelResolver("") {
-		t.Fatal("only the first resolver should count")
+	if !usingTunnelResolver(tunnelResolver+localResolver) || !usingTunnelResolver(localResolver+tunnelResolver) || usingTunnelResolver(localResolver) || usingTunnelResolver("") {
+		t.Fatal("require priority 1 on the VPN resolver")
+	}
+}
+
+func TestScopedRouteRollback(t *testing.T) {
+	gateway, err := parseGateway("  gateway: 192.168.1.1\n  interface: en0\n")
+	if err != nil || gateway != "192.168.1.1" {
+		t.Fatal(gateway, err)
+	}
+	if _, err = parseGateway(" gateway: link#1"); err == nil {
+		t.Fatal("accepted link gateway")
+	}
+	var calls []string
+	routes := scopedRoutes{physical: "en0", gateway: gateway, command: func(_ string, args ...string) (string, error) {
+		if args[3] != "-ifscope" || args[4] != "en0" || args[6] != gateway {
+			t.Fatal(args)
+		}
+		calls = append(calls, args[1]+" "+args[5])
+		if args[1] == "add" && args[5] == "128.0.0.0/1" {
+			return "", syscall.EEXIST
+		}
+		return "", nil
+	}}
+	if routes.add() == nil {
+		t.Fatal("missed existing route")
+	}
+	if err := routes.remove(); err != nil {
+		t.Fatal(err)
+	}
+	if len(calls) != 3 || calls[2] != "delete 0.0.0.0/1" {
+		t.Fatal(calls)
 	}
 }

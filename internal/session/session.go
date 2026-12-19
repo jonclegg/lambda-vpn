@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -49,19 +50,17 @@ func credentials(ctx context.Context, uid int) (aws.Credentials, error) {
 	if err != nil {
 		return aws.Credentials{}, err
 	}
-	group, err := strconv.Atoi(account.Gid)
-	if err != nil {
-		return aws.Credentials{}, err
-	}
-	command := exec.CommandContext(ctx, "/opt/homebrew/bin/aws", "configure", "export-credentials", "--profile", "jclegg")
-	command.Dir = account.HomeDir
-	command.Env = []string{"HOME=" + account.HomeDir, "PATH=/opt/homebrew/bin:/usr/bin:/bin"}
+	args := []string{"/opt/homebrew/bin/aws", "configure", "export-credentials", "--profile", "jclegg"}
 	if os.Geteuid() == 0 {
-		command.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: uint32(uid), Gid: uint32(group)}}
+		// aws-vault must run in the logged-in user's keychain session.
+		args = append([]string{"/bin/launchctl", "asuser", account.Uid, "/usr/bin/sudo", "-n", "-H", "-u", "#" + account.Uid}, args...)
 	}
+	command := exec.CommandContext(ctx, args[0], args[1:]...)
+	command.Dir = account.HomeDir
+	command.Env = []string{"HOME=" + account.HomeDir, "PATH=/usr/bin:/bin:/opt/homebrew/bin"}
 	output, err := command.Output()
 	if err != nil {
-		return aws.Credentials{}, errors.New("could not load the jclegg AWS profile")
+		return aws.Credentials{}, fmt.Errorf("could not load the jclegg AWS profile: %w", err)
 	}
 	var key aws.Credentials
 	if err = json.Unmarshal(output, &key); err != nil || !key.HasKeys() {
@@ -162,7 +161,8 @@ var Idle = errors.New("disconnected after inactivity")
 func (s *Session) Run(ctx context.Context, rolled func()) error {
 	current := s.active.Load()
 	defer func() { s.active.Store(nil); current.close() }()
-	rotation := time.NewTicker(s.config.Rotate)
+	rotation := time.NewTimer(s.config.Rotate)
+	retry := 2 * time.Second
 	defer rotation.Stop()
 	check := time.NewTicker(time.Second)
 	defer check.Stop()
@@ -190,11 +190,16 @@ func (s *Session) Run(ctx context.Context, rolled func()) error {
 		case <-rotation.C:
 			next, err := s.config.open(ctx)
 			if err != nil {
-				return fmt.Errorf("handover failed: %w", err)
+				log.Printf("handover failed, keeping current exit and retrying in %s: %v", retry, err)
+				rotation.Reset(retry)
+				retry = min(retry*2, 16*time.Second)
+				continue
 			}
 			if draining != nil {
 				draining.close()
 			}
+			rotation.Reset(s.config.Rotate)
+			retry = 2 * time.Second
 			draining = current
 			current = next
 			s.active.Store(next)

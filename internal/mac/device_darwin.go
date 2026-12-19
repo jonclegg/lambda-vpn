@@ -4,11 +4,12 @@ package mac
 /*
 #cgo LDFLAGS: -framework CoreFoundation -framework SystemConfiguration
 #include <SystemConfiguration/SystemConfiguration.h>
+#include <stdlib.h>
 #include <net/if.h>
 #include <netinet/in.h>
 #include <sys/sys_domain.h>
 int connectTunnel(int descriptor, char *name);
-SCDynamicStoreRef addResolver(void);
+SCDynamicStoreRef addResolver(const char *name);
 static void removeResolver(SCDynamicStoreRef store) { CFRelease(store); }
 */
 import "C"
@@ -19,6 +20,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"os"
 	"os/exec"
 	"strings"
@@ -26,6 +28,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+	"unsafe"
 )
 
 var physicalIndex atomic.Int32
@@ -95,6 +98,7 @@ type tunnel struct {
 	resolver   C.SCDynamicStoreRef
 	closeOnce  sync.Once
 	closeError error
+	routes     scopedRoutes
 }
 
 func Open() (io.ReadWriteCloser, error) {
@@ -121,6 +125,24 @@ func Open() (io.ReadWriteCloser, error) {
 }
 
 func (device *tunnel) configure(name string) error {
+	// On Darwin IP_BOUND_IF alone loses the physical default when an
+	// unscoped /1 is added. Install scoped peers first, before QUIC can stall.
+	physical, err := net.InterfaceByIndex(int(physicalIndex.Load()))
+	if err != nil {
+		return err
+	}
+	settings, err := run("/sbin/route", "-n", "get", "-ifscope", physical.Name, "default")
+	if err != nil {
+		return err
+	}
+	gateway, err := parseGateway(settings)
+	if err != nil {
+		return err
+	}
+	device.routes = scopedRoutes{physical: physical.Name, gateway: gateway, command: run}
+	if err = device.routes.add(); err != nil {
+		return err
+	}
 	// Interface routes disappear with the utun descriptor. Leave the original
 	// default routes intact for sockets scoped to the physical interface.
 	for _, args := range [][]string{
@@ -144,7 +166,18 @@ func (device *tunnel) configure(name string) error {
 			return fmt.Errorf("%s still routes through %s", destination, current)
 		}
 	}
-	device.resolver = C.addResolver()
+	for _, ip := range []string{"1.1.1.1", "208.67.222.222"} {
+		route, err := run("/sbin/route", "-n", "get", "-ifscope", physical.Name, ip)
+		if err != nil {
+			return err
+		}
+		if path, err := parseGateway(route); err != nil || path != gateway {
+			return errors.New("physical gateway changed during VPN setup")
+		}
+	}
+	interfaceName := C.CString(name)
+	defer C.free(unsafe.Pointer(interfaceName))
+	device.resolver = C.addResolver(interfaceName)
 	if device.resolver == 0 {
 		return errors.New("cannot add temporary DNS resolver")
 	}
@@ -164,10 +197,23 @@ func (device *tunnel) configure(name string) error {
 }
 
 func usingTunnelResolver(settings string) bool {
-	for _, line := range strings.Split(settings, "\n") {
-		key, value, found := strings.Cut(line, ":")
-		if found && strings.TrimSpace(key) == "nameserver[0]" {
-			return strings.TrimSpace(value) == "1.1.1.1"
+	// scutil lists Network Extension resolvers before some lower-order services.
+	for _, block := range strings.Split(strings.Split(settings, "DNS configuration (for scoped queries)")[0], "resolver #") {
+		matches, first := false, false
+		for _, line := range strings.Split(block, "\n") {
+			key, value, found := strings.Cut(line, ":")
+			if !found {
+				continue
+			}
+			switch strings.TrimSpace(key) {
+			case "nameserver[0]":
+				matches = strings.TrimSpace(value) == "1.1.1.1"
+			case "order":
+				first = strings.TrimSpace(value) == "1"
+			}
+		}
+		if matches && first {
+			return true
 		}
 	}
 	return false
@@ -178,7 +224,7 @@ func (device *tunnel) Close() error {
 		if device.resolver != 0 {
 			C.removeResolver(device.resolver)
 		}
-		device.closeError = device.file.Close()
+		device.closeError = errors.Join(device.file.Close(), device.routes.remove())
 	})
 	return device.closeError
 }
@@ -214,4 +260,44 @@ func (device *tunnel) Write(packet []byte) (int, error) {
 	copy(frame[4:], packet)
 	count, err := device.file.Write(frame[:len(packet)+4])
 	return max(0, count-4), err
+}
+
+func parseGateway(output string) (string, error) {
+	for _, line := range strings.Split(output, "\n") {
+		if value, ok := strings.CutPrefix(strings.TrimSpace(line), "gateway:"); ok {
+			ip, err := netip.ParseAddr(strings.TrimSpace(value))
+			if err == nil && ip.Is4() {
+				return ip.String(), nil
+			}
+		}
+	}
+	return "", errors.New("VPN requires an IPv4 gateway")
+}
+
+type scopedRoutes struct {
+	physical, gateway string
+	installed         []string
+	command           func(string, ...string) (string, error)
+}
+
+func (r *scopedRoutes) change(action, network string) error {
+	_, err := r.command("/sbin/route", "-n", action, "-net", "-ifscope", r.physical, network, r.gateway)
+	return err
+}
+func (r *scopedRoutes) add() error {
+	for _, network := range []string{"0.0.0.0/1", "128.0.0.0/1"} {
+		if err := r.change("add", network); err != nil {
+			return err
+		}
+		r.installed = append(r.installed, network)
+	}
+	return nil
+}
+func (r *scopedRoutes) remove() error {
+	var err error
+	for _, network := range r.installed {
+		err = errors.Join(err, r.change("delete", network))
+	}
+	r.installed = nil
+	return err
 }
