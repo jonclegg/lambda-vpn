@@ -130,3 +130,17 @@ the VPN briefly and disconnects in a finally block. Both runs restored Wi-Fi.
 After the second disconnect the temporary resolver and split routes were gone.
 If the daemon is killed abruptly, scoped physical routes can remain until the
 network resets. Normal disconnect removes only the routes this session added.
+
+## Updating just the menu
+
+Run `bash macos/update-menu.sh` from this checkout. This restarts the login app
+and leaves the VPN daemon and routes alone. The original installer created a
+root-owned app, so its first menu update needs administrator access. The new
+bundle belongs to the logged-in user. Future menu updates can run without sudo
+if that account can write to Applications.
+
+To check placement and time twenty opens on a Mac with the nine-location daemon
+running, use the following commands. The test reads status without connecting.
+
+    swiftc -O -swift-version 6 -parse-as-library macos/Menu.swift macos/MenuTests.swift -o /tmp/lambda-menu-tests
+    /tmp/lambda-menu-tests

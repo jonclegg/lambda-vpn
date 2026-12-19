@@ -1,0 +1,48 @@
+import AppKit
+
+@main
+struct MenuTests {
+    @MainActor static func main() {
+        for screen in [CGRect(x: 0, y: 0, width: 1470, height: 956),
+                       CGRect(x: -1024, y: 100, width: 1024, height: 480),
+                       CGRect(x: 0, y: -900, width: 1440, height: 900)] {
+            for inset in [CGFloat(24), 33] {
+                let visible = screen
+                    .intersection(CGRect(x: screen.minX, y: screen.minY + 60,
+                                         width: screen.width, height: screen.height - 60 - inset))
+                for x in [screen.minX, screen.midX, screen.maxX - 10] {
+                    let anchor = CGRect(x: x, y: screen.maxY - 24, width: 42, height: 24)
+                    for workArea in [visible, screen] {
+                        let frame = menuFrame(anchor: anchor, screen: screen, visible: workArea, topInset: inset)
+                        precondition(workArea.contains(frame))
+                        precondition(frame.maxY <= screen.maxY - inset - 6)
+                        precondition(frame.maxY <= anchor.minY - 6)
+                    }
+                }
+            }
+        }
+        print("36 menu positions passed")
+        let app = NSApplication.shared
+        let menu = Menu()
+        app.setActivationPolicy(.accessory)
+        app.delegate = menu
+        Task { @MainActor in
+            try! await Task.sleep(for: .milliseconds(500))
+            precondition(menu.connection.status.regions?.count == 9)
+            var times = [Double]()
+            for _ in 0..<20 {
+                let start = ProcessInfo.processInfo.systemUptime
+                menu.togglePanel()
+                menu.panel.displayIfNeeded()
+                times.append((ProcessInfo.processInfo.systemUptime - start) * 1000)
+                precondition(menu.panel.isVisible)
+                precondition(menu.panel.screen!.visibleFrame.contains(menu.panel.frame))
+                menu.togglePanel()
+                precondition(!menu.panel.isVisible)
+            }
+            print("Open through displayIfNeeded (ms), first", times[0], "median", times.sorted()[10], "max", times.max()!)
+            app.terminate(nil)
+        }
+        app.run()
+    }
+}

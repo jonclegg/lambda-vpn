@@ -8,3 +8,10 @@ Run `python3 locations.py` and reinstall with the generated config to use all
 nine deployed exits. The installer replaces the original menu helper. Idle exits
 have no scheduled compute. Stockholm costs about $0.013 per connected hour plus
 $0.09 per GB out after allowances. Prices vary by region.
+
+# 2026-12-19 · [PR #2](https://github.com/jonclegg/lambda-vpn/pull/2)
+
+The menu opens on mouse-down without animation and stays below the Mac's camera
+and menu bar. The locations scroll on shorter displays. Run `bash macos/update-menu.sh`
+to update just the app. The first update of a root-owned bundle needs administrator
+access. Subsequent updates use the logged-in user's permissions. No AWS cost change.

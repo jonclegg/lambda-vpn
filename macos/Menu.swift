@@ -64,7 +64,10 @@ final class Connection: ObservableObject {
     private var polling = false
     private var generation = 0
 
-    var active: Bool { ["on", "connecting", "blocked"].contains(status.state) }
+    var active: Bool {
+        if let command { return command == "connect" }
+        return ["on", "connecting", "blocked"].contains(status.state)
+    }
     var ready: Bool { ["off", "error"].contains(status.state) && command == nil }
     var country: String { status.regions?[selection] ?? "Choose a location" }
     var heading: String {
@@ -82,6 +85,7 @@ final class Connection: ObservableObject {
     }
 
     func select(_ region: String) {
+        guard selection != region else { return }
         selection = region
         UserDefaults.standard.set(region, forKey: "region")
     }
@@ -102,15 +106,21 @@ final class Connection: ObservableObject {
             }.value
             if action == "status" { polling = false }
             guard generation == ticket else { return }
-            command = nil
+            if command != nil { command = nil }
             if let region = result.region, !region.isEmpty, region != selection {
                 select(region)
             } else if let regions = result.regions, regions[selection] == nil,
                       let first = regions.keys.sorted().first {
                 select(first)
             }
-            if result != status { status = result }
-            refreshIcon?()
+            if result != status {
+                status = result
+                refreshIcon?()
+            }
+            if result.state == "connecting" || (action == "disconnect" && active) {
+                try? await Task.sleep(for: .milliseconds(100))
+                if generation == ticket { update() }
+            }
         }
     }
 }
@@ -163,20 +173,22 @@ struct Panel: View {
             }.padding(.horizontal, 5)
             if let message = connection.status.message, !message.isEmpty {
                 Text(message).font(.callout).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                    .lineLimit(3).help(message).textSelection(.enabled)
             }
             Divider()
             Text(connection.active ? "Disconnect to change location" : "Location")
                 .font(.subheadline.weight(.medium)).foregroundStyle(.secondary).padding(.leading, 9)
-            VStack(spacing: 1) {
-                ForEach((connection.status.regions ?? [:]).sorted(by: { $0.value < $1.value }), id: \.key) { region, country in
-                    Button { connection.select(region) } label: {
-                        LocationRow(region: region, country: country, selected: connection.selection == region)
+            ScrollView {
+                VStack(spacing: 1) {
+                    ForEach((connection.status.regions ?? [:]).sorted(by: { $0.value < $1.value }), id: \.key) { region, country in
+                        Button { connection.select(region) } label: {
+                            LocationRow(region: region, country: country, selected: connection.selection == region)
+                        }
+                        .buttonStyle(.plain).disabled(!connection.ready)
+                        .accessibilityAddTraits(connection.selection == region ? .isSelected : [])
                     }
-                    .buttonStyle(.plain).disabled(!connection.ready)
-                    .accessibilityAddTraits(connection.selection == region ? .isSelected : [])
                 }
-            }
+            }.scrollBounceBehavior(.basedOnSize)
             Divider()
             HStack {
                 Button("About Lambda VPN") { NSApp.orderFrontStandardAboutPanel(nil) }
@@ -186,22 +198,61 @@ struct Panel: View {
                     .help("Disconnect before quitting")
                     .keyboardShortcut("q")
             }.buttonStyle(.link).font(.callout).padding(.horizontal, 8)
-        }.padding(13).frame(width: 330)
+        }.padding(13).frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+func menuFrame(anchor: CGRect, screen: CGRect, visible: CGRect, topInset: CGFloat) -> CGRect {
+    let margin: CGFloat = 6
+    let top = min(anchor.minY, visible.maxY, screen.maxY - topInset) - margin
+    let width = min(330, visible.width - 2 * margin)
+    let height = min(484, top - visible.minY - margin)
+    let left = min(max(anchor.midX - width / 2, visible.minX + margin), visible.maxX - margin - width)
+    return CGRect(x: floor(left), y: top - height, width: width, height: height)
+}
+
+final class MenuPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override func cancelOperation(_ sender: Any?) { orderOut(nil) }
+    override func resignKey() {
+        super.resignKey()
+        orderOut(nil)
     }
 }
 
 @MainActor
 final class Menu: NSObject, NSApplicationDelegate {
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-    let panel = NSPopover()
+    let panel = MenuPanel(contentRect: NSRect(x: 0, y: 0, width: 330, height: 484),
+                          styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     let connection = Connection()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        panel.behavior = .transient
-        panel.contentViewController = NSHostingController(rootView: Panel(connection: connection))
+        panel.animationBehavior = .none
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.level = .popUpMenu
+        panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+        panel.hidesOnDeactivate = false
+        let background = NSVisualEffectView(frame: panel.frame)
+        background.material = .popover
+        background.state = .active
+        background.wantsLayer = true
+        background.layer?.cornerRadius = 16
+        background.layer?.masksToBounds = true
+        let content = NSHostingView(rootView: Panel(connection: connection))
+        content.sizingOptions = []
+        content.frame = background.bounds
+        content.autoresizingMask = [.width, .height]
+        background.addSubview(content)
+        panel.contentView = background
+        item.button?.sendAction(on: .leftMouseDown)
         item.button?.target = self
         item.button?.action = #selector(togglePanel)
         connection.refreshIcon = { [weak self] in self?.render() }
+        NotificationCenter.default.addObserver(self, selector: #selector(screenChanged),
+            name: NSApplication.didChangeScreenParametersNotification, object: nil)
         render()
         connection.update()
         Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
@@ -210,6 +261,7 @@ final class Menu: NSObject, NSApplicationDelegate {
     }
 
     func render() {
+        if !panel.isVisible { panel.contentView?.layoutSubtreeIfNeeded() }
         let symbol = switch connection.status.state {
         case "on": "checkmark.shield.fill"
         case "off": "shield"
@@ -223,23 +275,29 @@ final class Menu: NSObject, NSApplicationDelegate {
         button?.toolTip = "Lambda VPN · " + connection.heading + " · " + connection.country
     }
 
+    @objc func screenChanged() { panel.orderOut(nil) }
+
     @objc func togglePanel() {
-        if panel.isShown { panel.performClose(nil); return }
-        guard let button = item.button else { return }
+        if panel.isVisible { panel.orderOut(nil); return }
+        guard let button = item.button, let window = button.window else { return }
+        let pointer = NSEvent.mouseLocation
+        let clicked = NSApp.currentEvent?.type == .leftMouseDown
+        guard let screen = (clicked ? NSScreen.screens.first { $0.frame.contains(pointer) } : window.screen)
+            ?? NSScreen.main else { return }
+        var anchor = window.convertToScreen(button.convert(button.bounds, to: nil))
+        if !screen.frame.intersects(anchor) {
+            anchor = CGRect(x: clicked ? pointer.x : screen.visibleFrame.midX,
+                            y: screen.visibleFrame.maxY, width: 0, height: 0)
+        }
+        let frame = menuFrame(anchor: anchor, screen: screen.frame, visible: screen.visibleFrame,
+                              topInset: max(screen.safeAreaInsets.top, NSStatusBar.system.thickness))
+        panel.setFrame(frame, display: false)
+        panel.makeKeyAndOrderFront(nil)
         connection.update()
-        NSApp.activate(ignoringOtherApps: true)
-        panel.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !panel.isShown { togglePanel() }
+        if !panel.isVisible { togglePanel() }
         return true
     }
 }
-
-signal(SIGPIPE, SIG_IGN)
-let application = NSApplication.shared
-let delegate = Menu()
-application.setActivationPolicy(.accessory)
-application.delegate = delegate
-application.run()
