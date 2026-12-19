@@ -1,0 +1,16 @@
+# Replace this number with your own AWS account ID.
+account_id = "123456789012"
+locations = {
+  eu-north-1 = "Sweden"
+  # ap-southeast-2 = "Australia"
+  # ca-central-1   = "Canada"
+  # eu-west-3      = "France"
+  # eu-central-1   = "Germany"
+  # ap-northeast-1 = "Japan"
+  # ap-southeast-1 = "Singapore"
+  # eu-west-2      = "United Kingdom"
+  # us-east-1      = "United States"
+}
+
+# Optional existing IAM role for a separate client profile (name, not ARN).
+# client_role_name = "MyVpnClient"

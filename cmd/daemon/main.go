@@ -28,17 +28,19 @@ import (
 
 const socketPath = "/var/run/stealthbox-vpn.sock"
 
-type exit struct{ Country, URL string }
+type exit struct{ Country, URL, Provider, GoogleKey string }
 type settings struct {
-	UID         int
-	IdleMinutes int
-	Exits       map[string]exit
+	UID                           int
+	AWSProfile, AWSCLI, GoogleCLI string
+	IdleMinutes                   int
+	Exits                         map[string]exit
 }
 type status struct {
-	State   string            `json:"state"`
-	Region  string            `json:"region"`
-	Message string            `json:"message"`
-	Regions map[string]string `json:"regions"`
+	State     string            `json:"state"`
+	Region    string            `json:"region"`
+	Message   string            `json:"message"`
+	Providers map[string]string `json:"providers"`
+	Regions   map[string]string `json:"regions"`
 }
 type controller struct {
 	sync.Mutex
@@ -57,13 +59,47 @@ func load(data []byte) (*controller, error) {
 		return nil, errors.New("provide a user UID, 1–1440 idle minutes and at least one exit")
 	}
 	regions := map[string]string{}
+	providers := map[string]string{}
 	for region, e := range config.Exits {
-		if !regexp.MustCompile(`^[a-z]{2}-[a-z]+-[0-9]+$`).MatchString(region) || e.Country == "" || !regexp.MustCompile(`^https://[a-z0-9]+\.lambda-url\.`+region+`\.on\.aws/$`).MatchString(e.URL) {
-			return nil, fmt.Errorf("invalid exit for %s", region)
+		if strings.TrimSpace(e.Country) == "" {
+			return nil, fmt.Errorf("missing country for %s", region)
+		}
+		switch e.Provider {
+		case "Google Cloud":
+			if err := config.sessionConfig(region).ValidateGoogle(); err != nil {
+				return nil, fmt.Errorf("invalid Google exit for %s: %w", region, err)
+			}
+			providers[region] = "Google Cloud"
+		case "", "AWS":
+			if err := session.ValidateAWS(config.AWSProfile, config.AWSCLI); err != nil {
+				return nil, err
+			}
+			if e.GoogleKey != "" || !regexp.MustCompile(`^[a-z]{2}-[a-z]+-[0-9]+$`).MatchString(region) || !regexp.MustCompile(`^https://[a-z0-9]+\.lambda-url\.`+region+`\.on\.aws/$`).MatchString(e.URL) {
+				return nil, fmt.Errorf("invalid exit for %s", region)
+			}
+			providers[region] = "AWS"
+		default:
+			return nil, fmt.Errorf("unknown provider for %s", region)
 		}
 		regions[region] = e.Country
 	}
-	return &controller{settings: config, status: status{State: "off", Regions: regions}}, nil
+	return &controller{settings: config, status: status{State: "off", Regions: regions, Providers: providers}}, nil
+}
+
+func (s settings) sessionConfig(region string) session.Config {
+	exit := s.Exits[region]
+	config := session.Config{UID: s.UID, URL: exit.URL, Region: region, Control: mac.Protect,
+		Drain: 65 * time.Second, Idle: time.Duration(s.IdleMinutes) * time.Minute}
+	if exit.Provider == "Google Cloud" {
+		config.GoogleCLI = s.GoogleCLI
+		config.GoogleKey = exit.GoogleKey
+		config.Rotate = 55 * time.Minute
+	} else {
+		config.AWSProfile = s.AWSProfile
+		config.AWSCLI = s.AWSCLI
+		config.Rotate = 13 * time.Minute
+	}
+	return config
 }
 func (c *controller) request(ctx context.Context, action, region string) status {
 	c.Lock()
@@ -111,7 +147,7 @@ func (c *controller) run(ctx context.Context, region string) error {
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	s, err := session.Start(ctx, session.Config{UID: c.settings.UID, URL: c.settings.Exits[region].URL, Region: region, Control: mac.Protect, Rotate: 13 * time.Minute, Drain: 65 * time.Second, Idle: time.Duration(c.settings.IdleMinutes) * time.Minute})
+	s, err := session.Start(ctx, c.settings.sessionConfig(region))
 	if err != nil {
 		return err
 	}

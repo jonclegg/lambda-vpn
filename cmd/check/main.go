@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"github.com/jonclegg/lambda-vpn/internal/session"
 	"io"
@@ -9,6 +10,9 @@ import (
 	"net/http"
 	"net/http/httptrace"
 	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -26,11 +30,60 @@ func main() {
 		os.Exit(1)
 	}
 }
+func checkConfig() (session.Config, error) {
+	config := session.Config{UID: os.Getuid(), Rotate: 25 * time.Second, Drain: 12 * time.Second, Idle: 12 * time.Second}
+	if len(os.Args) == 3 && os.Args[1] == "--google" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return config, err
+		}
+		data, err := os.ReadFile(filepath.Join(home, "Library/Application Support/Lambda VPN/config.json"))
+		if err != nil {
+			return config, err
+		}
+		var saved struct {
+			GoogleCLI string
+			Exits     map[string]struct{ Provider, URL, GoogleKey string }
+		}
+		if err := json.Unmarshal(data, &saved); err != nil {
+			return config, err
+		}
+		config.Region = os.Args[2]
+		exit := saved.Exits[config.Region]
+		if exit.Provider != "Google Cloud" {
+			return config, fmt.Errorf("no Google exit configured for %s", config.Region)
+		}
+		config.GoogleCLI, config.URL, config.GoogleKey = saved.GoogleCLI, exit.URL, exit.GoogleKey
+		return config, config.ValidateGoogle()
+	}
+	if len(os.Args) != 2 {
+		return config, fmt.Errorf("usage: check FUNCTION_URL | --google REGION")
+	}
+	executable, err := exec.LookPath("aws")
+	if err != nil {
+		return config, err
+	}
+	profile := os.Getenv("AWS_PROFILE")
+	if profile == "" {
+		return config, fmt.Errorf("set AWS_PROFILE to your client profile")
+	}
+	match := regexp.MustCompile(`^https://[a-z0-9]+\.lambda-url\.([a-z]{2}-[a-z]+-[0-9]+)\.on\.aws/$`).FindStringSubmatch(os.Args[1])
+	if match == nil {
+		return config, fmt.Errorf("expected an HTTPS Lambda function URL")
+	}
+	config.AWSCLI, config.AWSProfile, config.URL, config.Region = executable, profile, os.Args[1], match[1]
+	return config, nil
+}
+
 func run() error {
+	config, err := checkConfig()
+	if err != nil {
+		return err
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	start := time.Now()
-	s, err := session.Start(ctx, session.Config{UID: os.Getuid(), URL: os.Args[1], Region: os.Getenv("AWS_REGION"), Rotate: 25 * time.Second, Drain: 12 * time.Second, Idle: 12 * time.Second})
+	s, err := session.Start(ctx, config)
 	if err != nil {
 		return err
 	}

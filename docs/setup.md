@@ -1,75 +1,103 @@
-# Set up Lambda VPN
+# Set up Lambda VPN in your AWS account
 
-[Back to Lambda VPN](../README.md) · [Test results](tests.md)
+[Back to Lambda VPN](../README.md) · [Set up Google Cloud](google.md) · [Test results](tests.md)
 
-If Lambda VPN is already in Applications, open it and use the shield in the
-menu bar. To update the interface alone, skip to [Update the menu](#update-the-menu).
+You need an Apple Silicon Mac, Xcode command line tools, Go 1.27.5, Python 3,
+AWS CLI v2 and Terraform 1.9 or later. Use the repository root and run the
+commands as your normal Mac user. You will need administrator access to install
+the background service. The AWS setup is independent of the Dell proxy.
 
-## Requirements
+Adding Google Cloud requires the [Google setup and full installer](google.md).
+For menu-only changes, see [Update the menu](#update-the-menu).
+For the original nine exits, use [Existing installations](#existing-installations).
 
-Run the commands below from the repository root as the logged-in Mac user.
+## 1. Choose your account and regions
 
-- Apple Silicon Mac with Xcode command line tools, Go 1.27.5 and Python 3.
-- AWS CLI v2 at `/opt/homebrew/bin/aws` with the `jclegg` profile. The daemon
-  loads credentials as the logged-in user when connecting and at each handover.
-  The VPN config stores function URLs and preferences, never AWS keys.
-- Permission to read function URLs and invoke the exits. Invocation requires
-  `lambda:InvokeFunctionUrl` and `lambda:InvokeFunction`.
-- Administrator access for the initial installation. The installer puts the
-  locally signed app in Applications, starts it at login, and installs a root
-  background service using launchd.
-
-The account profile, function names and role are specific to this installation.
-The Mac service and AWS resources retain their original Stealthbox names.
-The Dell proxy is separate.
-
-## Install with the nine existing exits
-
-Use this path when the functions in [locations.py](../locations.py) already
-exist. The script reads their URLs, checks authentication and streaming, then
-replaces the local country list while preserving the idle timer.
+Use a named AWS profile with permission to provision Lambda functions and
+function URLs, CloudWatch log groups, IAM roles and policies, and to pass the
+execution role to Lambda. Replace `my-deployer` with your profile name.
 
 ```bash
+export AWS_PROFILE=my-deployer
+aws sts get-caller-identity --query Account --output text
+cp -n infra/terraform.tfvars.example infra/terraform.tfvars
+```
+
+Edit `infra/terraform.tfvars`. Set `account_id` to the intended 12-digit AWS
+account ID. Terraform rejects credentials from a different account. Start with
+Sweden or uncomment any of the other eight regions. Each entry maps an AWS
+region to its name in the menu. Choose regions available in your account that
+support streaming Lambda Function URLs.
+
+For a separate client profile, set `client_role_name` to the name of an
+existing IAM role in this account that the client profile can already assume.
+Terraform attaches a policy that allows invoking just these VPN exits through
+their authenticated URLs. Without that setting, Terraform creates the policy
+and prints its ARN but does not attach it. The client profile must already
+have both [Function URL invocation permissions](https://docs.aws.amazon.com/lambda/latest/dg/urls-auth.html)
+or you must assign that policy to its identity.
+
+## 2. Preview and deploy
+
+```bash
+bash deploy.sh plan
+bash deploy.sh deploy
+```
+
+Review the plan before approving deployment. The script cross-compiles the Go
+exit for Linux Arm64, packages it and runs [Terraform](../infra/main.tf).
+The first command previews changes. The second asks for confirmation before
+applying them.
+
+Each region gets a 256 MB `lambda-vpn-exit` function, an IAM-authenticated
+streaming URL and an error log group with seven-day retention. A shared execution
+role can write to those log groups. There is no scheduled invocation, relay or
+always-on server. [Usage costs](../README.md#what-does-it-cost) vary by region.
+
+**Keep the local Terraform state.** Back up `infra/terraform.tfstate` securely.
+Use the same checkout and state for updates and removal. State, local settings
+and function packages are ignored by Git. Do not start over from empty state
+to manage a previous deployment.
+
+## 3. Configure and install the Mac app
+
+Select the profile the Mac should use at connection time. Use the same account
+as the deployment. The profile must work from AWS CLI v2 as your login user.
+The app loads credentials again during handover.
+
+```bash
+export AWS_PROFILE=my-vpn-client
+python3 configure.py --terraform &&
+  bash macos/install.sh "$HOME/Library/Application Support/Lambda VPN/config.json"
+```
+
+The config records your CLI path, profile name, user ID, idle timeout and the
+deployed URLs. It contains no AWS keys. The installer validates it, copies it
+to `/etc/stealthbox-vpn.json`, installs a root launchd service and opens the
+locally signed menu app with the VPN off.
+
+To change the default 15-minute timeout, edit `IdleMinutes` in the user config
+above (1–1440) and rerun the installer. To change regions, edit the Terraform
+settings, repeat step 2 using the deployment profile and repeat step 3 using
+the client profile. Removing a region from the map schedules its resources for
+deletion on the next apply.
+
+## Existing installations
+
+The original `stealthbox-mac-vpn` functions and their shared role are outside
+Terraform. They can keep running unchanged. To install a new daemon against
+those nine exits, regenerate the config first. Older files lack the required
+`AWSProfile` and `AWSCLI` fields.
+
+```bash
+export AWS_PROFILE=jclegg
 python3 locations.py &&
   bash macos/install.sh "$HOME/Library/Application Support/Lambda VPN/config.json"
 ```
 
-Installation starts the VPN in the off state. The installer copies the settings
-to `/etc/stealthbox-vpn.json`. To change the idle timer, edit `IdleMinutes` in
-the user config above, then rerun the installer. Valid values are 1–1440 minutes.
-
-## Deploy a new exit
-
-Skip this section for regions already deployed. [deploy.sh](../deploy.sh) creates
-a function called `stealthbox-mac-vpn` in a region. It cannot update one that
-already exists. Deployment requires the existing `stealthbox-tunnel-exit` role
-and permissions to pass that role and manage Lambda functions, concurrency and URLs.
-
-To test a network before installing, run the following command. It creates a
-temporary Stockholm exit, exercises the tunnel and removes the test function.
-It incurs AWS charges and leaves the Mac’s routes alone. Cleanup also needs
-`logs:DescribeLogGroups` and `logs:DeleteLogGroup`. Without those permissions,
-the test can pass and still leave a log group behind.
-
-```bash
-AWS_REGION=eu-north-1 bash deploy.sh test
-```
-
-For a new installation in a region without an exit, this example creates one
-in Sweden and writes a separate single-country config. Installing it replaces
-the daemon’s active country list.
-
-```bash
-config="$HOME/Library/Application Support/Lambda VPN/sweden.json"
-mkdir -p "$(dirname "$config")" &&
-  url=$(AWS_REGION=eu-north-1 bash deploy.sh deploy) &&
-  python3 configure.py eu-north-1 Sweden "$url" > "$config" &&
-  bash macos/install.sh "$config"
-```
-
-For a custom list, pass one group of three arguments to [configure.py](../configure.py)
-for each country you want to keep. Each group contains the region, country name
-and function URL. Quote country names with spaces. The script defaults to 15 idle minutes.
+For manually managed exits, `python3 configure.py REGION COUNTRY URL` prints
+a config to standard output. Supply one such triple per location. This needs
+the client profile in `AWS_PROFILE` and the CLI on your PATH.
 
 ## Verify the installation
 
@@ -106,13 +134,11 @@ swiftc -O -swift-version 6 -parse-as-library macos/Menu.swift macos/MenuTests.sw
 Disconnect first. Run `bash macos/uninstall.sh` to remove the app, login agent,
 daemon and installed settings. Your user config and AWS functions remain.
 
-To retire a region, remove it from the active config and reinstall before deleting
-the function. This example deletes the Stockholm exit. Check its CloudWatch log
-group separately for retained errors.
-
-```bash
-aws --profile jclegg --region eu-north-1 lambda delete-function --function-name stealthbox-mac-vpn
-```
+To remove the Terraform deployment, select the deployment profile and run
+`bash deploy.sh destroy` from the checkout holding its state. Review the proposed
+deletions before confirming. This removes the managed exits, URLs, logs, role
+and client policy. Detach any policy assignments you made outside Terraform
+first. The original Stealthbox functions are unaffected.
 
 ## Technical details
 
@@ -122,8 +148,9 @@ and short-lived certificates over an IAM-signed streaming Function URL. They
 authenticate each other with TLS 1.3 over QUIC.
 
 The service routes IPv4 and IPv6 into a virtual interface called utun. gVisor
-turns packets into flows. Each supported flow gets a QUIC stream, and Lambda
-opens the destination socket. UDP messages use reliable delivery, so packet
+turns packets into flows. On AWS, each flow gets a QUIC stream to Lambda. On Google Cloud, each flow
+gets a yamux stream over a single authenticated WebSocket to Cloud Run.
+The selected exit opens the destination socket. UDP messages use reliable delivery, so packet
 loss can delay later messages.
 
 The service asks macOS to send DNS requests through the tunnel to 1.1.1.1.

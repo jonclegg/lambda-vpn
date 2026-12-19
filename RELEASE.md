@@ -28,3 +28,25 @@ The menu bar now keeps VPN beside the active flag. The panel names the connected
 country and offers Check exit. Each click makes one HTTPS request to Cloudflare
 using the current connection. Standard data rates apply. Run
 `bash macos/update-menu.sh` to update the app without restarting the daemon.
+
+# 2026-12-19 · [PR #5](https://github.com/jonclegg/lambda-vpn/pull/5)
+
+Terraform can provision the VPN in a separate AWS account without the original
+proxy role. Choose regions and profiles in the [setup guide](docs/setup.md).
+Regenerate old configs before installing the new daemon. Existing installations
+can stay as they are. No idle compute is scheduled. Active Stockholm sessions
+cost about $0.013/hour plus transfer, requests and any log storage.
+
+# 2026-12-19 · [PR #6](https://github.com/jonclegg/lambda-vpn/pull/6)
+
+Added a [Stockholm Cloud Run experiment](docs/tests.md#google-cloud-run-in-stockholm).
+The Mac app still uses AWS. No installation or operator action is required.
+The temporary trial should cost under $0.01. No Google service remains running.
+
+# 2026-12-19 · [PR #7](https://github.com/jonclegg/lambda-vpn/pull/7)
+
+The Mac menu can switch between AWS and Google Cloud while disconnected.
+AWS-only users need no changes. To add Stockholm on Google Cloud, follow the
+[Google setup guide](docs/google.md) and reinstall the app and daemon.
+Allow about $0.09 per connected hour at example rates plus data transfer.
+Cloud Run scales to zero. Secrets and image storage can still incur charges.
