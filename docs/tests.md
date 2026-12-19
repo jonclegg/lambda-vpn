@@ -205,6 +205,29 @@ To repeat one check, run
 `VPN_CHECK_COUNTRY=SE go run ./cmd/check --google europe-north2`.
 Change both the two-letter country code and region for other locations.
 
+## Installed Mac checks on December 19, 2026
+
+The installed service reported nine AWS exits and nine Google Cloud exits.
+All three system-wide checks returned the expected country, blocked the
+IPv6-only request and restored Wi-Fi after disconnecting.
+
+| Exit | example.com HTML | Mac ping to 8.8.8.8 |
+| --- | ---: | --- |
+| AWS Stockholm | 0.98 s | Unsupported |
+| Google Stockholm | 0.73 s | 3/3 replies, average 180 ms |
+| Google London | 0.71 s | 3/3 replies, average 347 ms |
+
+We killed the packet daemon during a Google Stockholm connection. The
+route checks observed both IPv4 and IPv6 on the same virtual interface
+until the restarted daemon reported blocked. Disconnect restored Wi-Fi and
+removed the route socket. This test covers a packet daemon crash while the
+separate route process stays alive.
+
+The menu passed 36 placement checks, provider switching and flag checks.
+Opening through the first display call took 13.3 ms on the first try and
+2.3 ms at the median. The About window took focus twice, including after
+closing and reopening it.
+
 ## Reliability and crash checks
 
 The local tests simulate a closed AWS tunnel and a connection setup timeout.
