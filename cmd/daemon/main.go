@@ -21,9 +21,9 @@ import (
 	"syscall"
 	"time"
 
-	"stealthbox/vpn/internal/mac"
-	"stealthbox/vpn/internal/session"
-	"stealthbox/vpn/internal/stack"
+	"github.com/jonclegg/lambda-vpn/internal/mac"
+	"github.com/jonclegg/lambda-vpn/internal/session"
+	"github.com/jonclegg/lambda-vpn/internal/stack"
 )
 
 const socketPath = "/var/run/stealthbox-vpn.sock"

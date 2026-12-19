@@ -1,4 +1,4 @@
-module stealthbox/vpn
+module github.com/jonclegg/lambda-vpn
 
 go 1.27.5
 

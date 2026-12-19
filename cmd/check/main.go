@@ -3,12 +3,12 @@ package main
 import (
 	"context"
 	"fmt"
+	"github.com/jonclegg/lambda-vpn/internal/session"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptrace"
 	"os"
-	"stealthbox/vpn/internal/session"
 	"strings"
 	"time"
 )

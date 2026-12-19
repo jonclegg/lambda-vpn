@@ -4,10 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/aws/aws-lambda-go/lambdaurl"
+	"github.com/jonclegg/lambda-vpn/internal/flow"
+	"github.com/jonclegg/lambda-vpn/internal/tunnel"
 	"net/http"
 	"net/netip"
-	"stealthbox/vpn/internal/flow"
-	"stealthbox/vpn/internal/tunnel"
 	"time"
 )
 

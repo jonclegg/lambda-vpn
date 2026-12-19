@@ -21,9 +21,9 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/aws/signer/v4"
+	"github.com/jonclegg/lambda-vpn/internal/flow"
+	"github.com/jonclegg/lambda-vpn/internal/tunnel"
 	"github.com/quic-go/quic-go"
-	"stealthbox/vpn/internal/flow"
-	"stealthbox/vpn/internal/tunnel"
 )
 
 type Config struct {

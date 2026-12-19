@@ -8,17 +8,23 @@ config=$(realpath "$1")
 cd "$(dirname "$0")/.."
 build=$(mktemp -d)
 trap 'rm -rf "$build"' EXIT
-go build -o "$build/stealthbox-vpn" ./cmd/daemon
+bash macos/build.sh "$build"
 cp "$config" "$build/config.json"
 config="$build/config.json"
 "$build/stealthbox-vpn" -validate "$config"
-swiftc -swift-version 6 -O macos/Menu.swift -o "$build/stealthbox-menu"
-plutil -lint macos/*.plist
 
 domain="gui/$UID"
-agent="$HOME/Library/LaunchAgents/com.stealthbox.menu.plist"
+agent="$HOME/Library/LaunchAgents/com.jonclegg.lambda-vpn.plist"
 daemon=/Library/LaunchDaemons/com.stealthbox.vpn.plist
+app="/Applications/Lambda VPN.app"
+if [[ -L "$app" || ( -e "$app" && "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" != com.jonclegg.lambda-vpn ) ]]; then
+    echo "Refusing to replace or remove an unrelated app at $app" >&2
+    exit 1
+fi
 sudo -v
+if launchctl print "gui/$UID/com.jonclegg.lambda-vpn" >/dev/null 2>&1; then
+    launchctl bootout "gui/$UID/com.jonclegg.lambda-vpn"
+fi
 if launchctl print "$domain/com.stealthbox.menu" >/dev/null 2>&1; then
     launchctl bootout "$domain/com.stealthbox.menu"
 fi
@@ -28,10 +34,16 @@ fi
 if [[ ! -d /usr/local/libexec ]]; then
     sudo install -d -o root -g wheel -m 755 /usr/local/libexec
 fi
-sudo install -o root -g wheel -m 755 "$build"/stealthbox-* /usr/local/libexec/
+rm -f "$HOME/Library/LaunchAgents/com.stealthbox.menu.plist"
+sudo rm -f /usr/local/libexec/stealthbox-menu
+sudo rm -rf "$app"
+sudo ditto "$build/Lambda VPN.app" "$app"
+sudo chown -R root:wheel "$app"
+codesign --verify --strict "$app"
+sudo install -o root -g wheel -m 755 "$build/stealthbox-vpn" /usr/local/libexec/
 sudo install -o root -g wheel -m 600 "$config" /etc/stealthbox-vpn.json
 sudo install -o root -g wheel -m 644 macos/com.stealthbox.vpn.plist "$daemon"
 mkdir -p "$HOME/Library/LaunchAgents"
-install -m 644 macos/com.stealthbox.menu.plist "$agent"
+install -m 644 macos/com.jonclegg.lambda-vpn.plist "$agent"
 sudo launchctl bootstrap system "$daemon"
 launchctl bootstrap "$domain" "$agent"
