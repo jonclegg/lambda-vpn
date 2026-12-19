@@ -127,3 +127,34 @@ of $0.000024 per vCPU-second and $0.0000025 per GiB-second, that is about
 $0.091 per connected hour before transfer and allowances. Check regional
 rates before deploying. The existing Stockholm Lambda estimate is $0.013
 per connected hour before transfer.
+
+### Google Cloud provider in the Mac app
+
+The provider uses the shared TCP and UDP forwarding code. The fixed-destination
+trial above used a separate prototype. On December 19, 2026, local tests
+verified WebSocket authentication checks, TLS client setup, TCP and UDP
+forwarding, cancellation and rejection of the metadata address. The daemon
+validated a temporary copy of nine AWS locations with Google Stockholm added.
+The Mac menu passed three runs of 20 opens, including provider switching,
+flag checks and resizing. The offline deployment test pushed the Linux
+image to a local registry.
+
+Two live runs of `go run ./cmd/check --google europe-north2` connected in
+1.69 and 1.44 seconds. Both reported Sweden. All 12 timed example.com
+HTML requests succeeded with a median of 894 ms. The production client sends
+DNS through the tunnel, so the prototype's 366 ms figure does not describe
+the app. Anonymous access to the service returned HTTP 403.
+
+Both runs started a replacement after 25 seconds. The existing HTTPS
+connection survived each handover and both new requests succeeded. With a
+12-second test idle timer, the sessions ended 42.7 and 41.4 seconds after
+startup. These tests kept Mac routes unchanged. They exercise the renewal
+code without waiting the full 55 minutes.
+
+The installed daemon initially timed out during sign-in under load. After
+changing launchd scheduling, the system DNS check still stalled when the
+outer connection used IPv6. The Mac only reserves physical routes for IPv4.
+With the Cloud Run socket restricted to that path, the system-wide test
+passed. Cloudflare reported Sweden, example.com returned HTTP 200 in 1.12 s,
+the IPv6 check failed to connect as intended, and disconnect restored the
+original IPv4 route. The daemon reported nine AWS exits and one Google exit.

@@ -35,3 +35,27 @@ func TestCheckProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestGoogleCheckSettings(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	directory := filepath.Join(home, "Library/Application Support/Lambda VPN")
+	if err := os.MkdirAll(directory, 0700); err != nil {
+		t.Fatal(err)
+	}
+	settings := `{"GoogleCLI":"/bin/gcloud","Exits":{"europe-north2":{"Provider":"Google Cloud","URL":"https://test-123.europe-north2.run.app","GoogleKey":"12345678901234567890123456789012"}}}`
+	if err := os.WriteFile(filepath.Join(directory, "config.json"), []byte(settings), 0600); err != nil {
+		t.Fatal(err)
+	}
+	original := os.Args
+	defer func() { os.Args = original }()
+	os.Args = []string{"check", "--google", "europe-north2"}
+	config, err := checkConfig()
+	if err != nil || config.GoogleCLI != "/bin/gcloud" || config.AWSCLI != "" {
+		t.Fatal("Google check configuration", err)
+	}
+	os.Args[2] = "eu-north-1"
+	if _, err := checkConfig(); err == nil {
+		t.Fatal("accepted an unknown Google region")
+	}
+}
