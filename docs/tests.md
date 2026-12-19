@@ -61,3 +61,11 @@ check reported Sweden. Both ICMP probes to 8.8.8.8 timed out, while a UDP
 DNS query to that same address returned two addresses for example.com.
 The HTTPS request to example.com returned HTTP 200 in 0.88 seconds.
 Disconnecting restored the original Wi-Fi route.
+
+## Why ping times out
+
+A temporary Stockholm Lambda using the same Arm64 runtime tested both Linux
+ICMP echo datagram sockets and raw ICMP sockets. The runtime denied both
+socket types before any echo request could leave for 8.8.8.8 or 1.1.1.1.
+A TCP connection to 8.8.8.8 on port 53 succeeded. The temporary function was
+removed. The VPN does not synthesize replies or route ping outside the tunnel.

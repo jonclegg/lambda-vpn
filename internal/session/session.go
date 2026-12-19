@@ -14,7 +14,10 @@ import (
 	"os"
 	"os/exec"
 	"os/user"
+	"path/filepath"
+	"regexp"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -28,6 +31,7 @@ import (
 
 type Config struct {
 	UID                 int
+	AWSProfile, AWSCLI  string
 	Region, URL         string
 	Control             func(string, string, syscall.RawConn) error
 	Rotate, Drain, Idle time.Duration
@@ -44,23 +48,41 @@ func (l *link) close() {
 	l.body.Close()
 }
 
+var profileName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.@+=,:-]*$`)
+
+func ValidateAWS(profile, executable string) error {
+	if !profileName.MatchString(profile) {
+		return errors.New("invalid AWSProfile")
+	}
+	if !filepath.IsAbs(executable) || filepath.Clean(executable) != executable || executable == "/" || strings.ContainsAny(executable, "\x00\r\n") {
+		return errors.New("AWSCLI must be an absolute executable path")
+	}
+	return nil
+}
+
 // Run the user's AWS CLI without root privileges. Never store credentials in the VPN config.
-func credentials(ctx context.Context, uid int) (aws.Credentials, error) {
-	account, err := user.LookupId(strconv.Itoa(uid))
+func (c Config) credentials(ctx context.Context) (aws.Credentials, error) {
+	if c.UID <= 0 {
+		return aws.Credentials{}, errors.New("AWS credentials require a non-root user")
+	}
+	if err := ValidateAWS(c.AWSProfile, c.AWSCLI); err != nil {
+		return aws.Credentials{}, err
+	}
+	account, err := user.LookupId(strconv.Itoa(c.UID))
 	if err != nil {
 		return aws.Credentials{}, err
 	}
-	args := []string{"/opt/homebrew/bin/aws", "configure", "export-credentials", "--profile", "jclegg"}
+	args := []string{c.AWSCLI, "configure", "export-credentials", "--profile", c.AWSProfile}
 	if os.Geteuid() == 0 {
 		// aws-vault must run in the logged-in user's keychain session.
-		args = append([]string{"/bin/launchctl", "asuser", account.Uid, "/usr/bin/sudo", "-n", "-H", "-u", "#" + account.Uid}, args...)
+		args = append([]string{"/bin/launchctl", "asuser", account.Uid, "/usr/bin/sudo", "-n", "-H", "-u", "#" + account.Uid, "--"}, args...)
 	}
 	command := exec.CommandContext(ctx, args[0], args[1:]...)
 	command.Dir = account.HomeDir
-	command.Env = []string{"HOME=" + account.HomeDir, "PATH=/usr/bin:/bin:/opt/homebrew/bin"}
+	command.Env = []string{"HOME=" + account.HomeDir, "PATH=/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin"}
 	output, err := command.Output()
 	if err != nil {
-		return aws.Credentials{}, fmt.Errorf("could not load the jclegg AWS profile: %w", err)
+		return aws.Credentials{}, fmt.Errorf("could not load AWS profile %q: %w", c.AWSProfile, err)
 	}
 	var key aws.Credentials
 	if err = json.Unmarshal(output, &key); err != nil || !key.HasKeys() {
@@ -72,7 +94,7 @@ func credentials(ctx context.Context, uid int) (aws.Credentials, error) {
 func (c Config) open(ctx context.Context) (*link, error) {
 	setup, finish := context.WithTimeout(ctx, 25*time.Second)
 	defer finish()
-	key, err := credentials(setup, c.UID)
+	key, err := c.credentials(setup)
 	if err != nil {
 		return nil, err
 	}

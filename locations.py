@@ -3,7 +3,7 @@ import concurrent.futures
 import json
 import os
 import subprocess
-from pathlib import Path
+from configure import save
 
 locations = {
     "ap-southeast-2": "Australia",
@@ -20,7 +20,7 @@ locations = {
 
 def lookup(region):
     response = subprocess.check_output([
-        "aws", "--profile", "jclegg", "--region", region, "lambda",
+        "aws", "--profile", os.environ["AWS_PROFILE"], "--region", region, "lambda",
         "get-function-url-config", "--function-name", "stealthbox-mac-vpn", "--output", "json",
     ])
     details = json.loads(response)
@@ -30,20 +30,11 @@ def lookup(region):
 
 
 def main():
-    path = Path.home() / "Library/Application Support/Lambda VPN/config.json"
+    if not os.environ.get("AWS_PROFILE"):
+        raise SystemExit("Set AWS_PROFILE to the owner of the existing exits.")
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(locations)) as workers:
         exits = dict(workers.map(lookup, locations))
-    config = {"UID": os.getuid(), "IdleMinutes": 15, "Exits": exits}
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if path.exists():
-        config["IdleMinutes"] = json.loads(path.read_text())["IdleMinutes"]
-    temporary = path.with_suffix(".new")
-    with temporary.open("x") as output:
-        os.fchmod(output.fileno(), 0o600)
-        json.dump(config, output, indent=2)
-        output.write("\n")
-    temporary.replace(path)
-    print(f"Saved {len(exits)} locations in {path}")
+    save(exits)
 
 
 if __name__ == "__main__":

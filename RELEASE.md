@@ -28,3 +28,11 @@ The menu bar now keeps VPN beside the active flag. The panel names the connected
 country and offers Check exit. Each click makes one HTTPS request to Cloudflare
 using the current connection. Standard data rates apply. Run
 `bash macos/update-menu.sh` to update the app without restarting the daemon.
+
+# 2026-12-19 · [PR #5](https://github.com/jonclegg/lambda-vpn/pull/5)
+
+Terraform can provision the VPN in a separate AWS account without the original
+proxy role. Choose regions and profiles in the [setup guide](docs/setup.md).
+Regenerate old configs before installing the new daemon. Existing installations
+can stay as they are. No idle compute is scheduled. Active Stockholm sessions
+cost about $0.013/hour plus transfer, requests and any log storage.

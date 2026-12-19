@@ -30,9 +30,10 @@ const socketPath = "/var/run/stealthbox-vpn.sock"
 
 type exit struct{ Country, URL string }
 type settings struct {
-	UID         int
-	IdleMinutes int
-	Exits       map[string]exit
+	UID                int
+	AWSProfile, AWSCLI string
+	IdleMinutes        int
+	Exits              map[string]exit
 }
 type status struct {
 	State   string            `json:"state"`
@@ -55,6 +56,9 @@ func load(data []byte) (*controller, error) {
 	}
 	if config.UID < 1 || config.IdleMinutes < 1 || config.IdleMinutes > 1440 || len(config.Exits) == 0 {
 		return nil, errors.New("provide a user UID, 1–1440 idle minutes and at least one exit")
+	}
+	if err := session.ValidateAWS(config.AWSProfile, config.AWSCLI); err != nil {
+		return nil, err
 	}
 	regions := map[string]string{}
 	for region, e := range config.Exits {
@@ -111,7 +115,11 @@ func (c *controller) run(ctx context.Context, region string) error {
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	s, err := session.Start(ctx, session.Config{UID: c.settings.UID, URL: c.settings.Exits[region].URL, Region: region, Control: mac.Protect, Rotate: 13 * time.Minute, Drain: 65 * time.Second, Idle: time.Duration(c.settings.IdleMinutes) * time.Minute})
+	s, err := session.Start(ctx, session.Config{
+		UID: c.settings.UID, AWSProfile: c.settings.AWSProfile, AWSCLI: c.settings.AWSCLI,
+		URL: c.settings.Exits[region].URL, Region: region, Control: mac.Protect,
+		Rotate: 13 * time.Minute, Drain: 65 * time.Second, Idle: time.Duration(c.settings.IdleMinutes) * time.Minute,
+	})
 	if err != nil {
 		return err
 	}

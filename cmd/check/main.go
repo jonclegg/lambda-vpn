@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptrace"
 	"os"
+	"os/exec"
 	"strings"
 	"time"
 )
@@ -27,10 +28,25 @@ func main() {
 	}
 }
 func run() error {
+	if len(os.Args) != 2 {
+		return fmt.Errorf("usage: check FUNCTION_URL")
+	}
+	executable, err := exec.LookPath("aws")
+	if err != nil {
+		return err
+	}
+	profile := os.Getenv("AWS_PROFILE")
+	if profile == "" {
+		profile = "default"
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	start := time.Now()
-	s, err := session.Start(ctx, session.Config{UID: os.Getuid(), URL: os.Args[1], Region: os.Getenv("AWS_REGION"), Rotate: 25 * time.Second, Drain: 12 * time.Second, Idle: 12 * time.Second})
+	s, err := session.Start(ctx, session.Config{
+		UID: os.Getuid(), AWSProfile: profile, AWSCLI: executable,
+		URL: os.Args[1], Region: os.Getenv("AWS_REGION"),
+		Rotate: 25 * time.Second, Drain: 12 * time.Second, Idle: 12 * time.Second,
+	})
 	if err != nil {
 		return err
 	}

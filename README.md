@@ -90,5 +90,5 @@ connections may need to reconnect.
   that block it can prevent the VPN from connecting.
 
 For installation, adding regions or changing the idle timer, see the
-[setup guide](docs/setup.md). This project uses a personal AWS account and
-requires its existing credentials and permissions.
+[setup guide](docs/setup.md). The repository includes [Terraform infrastructure](infra/main.tf)
+for deploying one or more locations in your own AWS account.
