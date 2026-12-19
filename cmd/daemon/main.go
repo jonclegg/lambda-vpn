@@ -26,7 +26,7 @@ import (
 	"github.com/jonclegg/lambda-vpn/internal/stack"
 )
 
-const socketPath = "/var/run/stealthbox-vpn.sock"
+const socketPath = "/var/run/lambda-vpn.sock"
 
 type exit struct{ Country, URL, Provider, GoogleKey string }
 type settings struct {
@@ -238,7 +238,7 @@ func (c *controller) serve(ctx context.Context, conn net.Conn) {
 	}
 }
 func main() {
-	path := "/etc/stealthbox-vpn.json"
+	path := "/etc/lambda-vpn.json"
 	validate := len(os.Args) == 3 && os.Args[1] == "-validate"
 	if validate {
 		path = os.Args[2]

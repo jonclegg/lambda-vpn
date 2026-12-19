@@ -9,7 +9,7 @@ import time
 def control(action, region=""):
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
         connection.settimeout(5)
-        connection.connect("/var/run/stealthbox-vpn.sock")
+        connection.connect("/var/run/lambda-vpn.sock")
         connection.sendall(json.dumps({"action": action, "region": region}).encode() + b"\n")
         return json.loads(connection.makefile().readline())
 

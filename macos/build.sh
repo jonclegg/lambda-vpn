@@ -6,7 +6,7 @@ if [[ $# != 1 || -z $1 ]]; then
 fi
 mkdir -p "$1"
 output=$(realpath "$1")
-if [[ -e "$output/Lambda VPN.app" || -e "$output/stealthbox-vpn" ]]; then
+if [[ -e "$output/Lambda VPN.app" || -e "$output/lambda-vpn" ]]; then
     echo 'Use a clean output directory. Build products already exist.' >&2
     exit 1
 fi
@@ -22,5 +22,5 @@ iconutil -c icns "$temporary/AppIcon.iconset" -o "$bundle/Contents/Resources/App
 swiftc -swift-version 6 -O macos/Menu.swift macos/main.swift -o "$bundle/Contents/MacOS/Lambda VPN"
 codesign --force --sign - --identifier com.jonclegg.lambda-vpn "$bundle"
 codesign --verify --strict "$bundle"
-go build -o "$output/stealthbox-vpn" ./cmd/daemon
+go build -o "$output/lambda-vpn" ./cmd/daemon
 mv "$bundle" "$output/"

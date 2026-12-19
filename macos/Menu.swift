@@ -27,7 +27,7 @@ func request(_ action: String, region: String) throws -> Status {
     address.sun_family = sa_family_t(AF_UNIX)
     address.sun_len = UInt8(MemoryLayout.size(ofValue: address))
     withUnsafeMutableBytes(of: &address.sun_path) { path in
-        path.copyBytes(from: "/var/run/stealthbox-vpn.sock".utf8CString.map { UInt8(bitPattern: $0) })
+        path.copyBytes(from: "/var/run/lambda-vpn.sock".utf8CString.map { UInt8(bitPattern: $0) })
     }
     let result = withUnsafePointer(to: &address) {
         $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {

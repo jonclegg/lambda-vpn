@@ -23,10 +23,14 @@ if ! /usr/bin/pkill -U "$UID" -fx '/Applications/Lambda VPN[.]app/Contents/MacOS
         exit 1
     fi
 fi
-if launchctl print system/com.stealthbox.vpn >/dev/null 2>&1; then
-    sudo launchctl bootout system/com.stealthbox.vpn
-fi
+for service in com.stealthbox.vpn com.jonclegg.lambda-vpn.daemon; do
+    if launchctl print "system/$service" >/dev/null 2>&1; then
+        sudo launchctl bootout "system/$service"
+    fi
+done
 rm -f "$HOME/Library/LaunchAgents/com.stealthbox.menu.plist" "$HOME/Library/LaunchAgents/com.jonclegg.lambda-vpn.plist"
 sudo rm -rf "$app"
+sudo rm -f /Library/LaunchDaemons/com.jonclegg.lambda-vpn.daemon.plist /usr/local/libexec/lambda-vpn \
+    /usr/local/libexec/stealthbox-menu /etc/lambda-vpn.json /var/run/lambda-vpn.sock
 sudo rm -f /Library/LaunchDaemons/com.stealthbox.vpn.plist /usr/local/libexec/stealthbox-vpn \
-    /usr/local/libexec/stealthbox-menu /etc/stealthbox-vpn.json /var/run/stealthbox-vpn.sock
+    /etc/stealthbox-vpn.json /var/run/stealthbox-vpn.sock

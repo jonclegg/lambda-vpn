@@ -2,9 +2,9 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>Label</key><string>com.stealthbox.vpn</string>
+    <key>Label</key><string>com.jonclegg.lambda-vpn.daemon</string>
     <key>ProgramArguments</key>
-    <array><string>/usr/local/libexec/stealthbox-vpn</string></array>
+    <array><string>/usr/local/libexec/lambda-vpn</string></array>
     <!-- Every connection in the foreground app waits on this packet loop. -->
     <key>ProcessType</key><string>Interactive</string>
     <key>KeepAlive</key><true/>

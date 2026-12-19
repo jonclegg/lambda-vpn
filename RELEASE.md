@@ -50,3 +50,10 @@ AWS-only users need no changes. To add Stockholm on Google Cloud, follow the
 [Google setup guide](docs/google.md) and reinstall the app and daemon.
 Allow about $0.09 per connected hour at example rates plus data transfer.
 Cloud Run scales to zero. Secrets and image storage can still incur charges.
+
+# 2026-12-19 · [PR #8](https://github.com/jonclegg/lambda-vpn/pull/8)
+
+The Mac service and DNS registration now use the Lambda VPN name. Disconnect
+and run the [full installer](docs/setup.md#existing-installations) once with
+the current configuration. It replaces the old service and socket. The menu
+keeps your selected location. No cloud deployment or additional cost.
