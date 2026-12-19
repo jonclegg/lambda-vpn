@@ -89,3 +89,9 @@ is $0.013 per hour on AWS or $0.091 on Google Cloud, plus data and storage.
 Lambda VPN stays connected without traffic on AWS and Google Cloud. Disconnect
 and reinstall the Mac service. Existing configs work unchanged. No cloud update
 is needed. Connected time keeps accruing at the usual rates while idle.
+
+# 2026-12-19 · [PR #12](https://github.com/jonclegg/lambda-vpn/pull/12)
+
+The README now shows the Mac menu, compares AWS and Google Cloud, summarizes
+the direct Wi-Fi tests and explains how to troubleshoot connection problems.
+No installation, cloud changes or additional costs.
