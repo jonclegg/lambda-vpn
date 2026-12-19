@@ -127,3 +127,15 @@ of $0.000024 per vCPU-second and $0.0000025 per GiB-second, that is about
 $0.091 per connected hour before transfer and allowances. Check regional
 rates before deploying. The existing Stockholm Lambda estimate is $0.013
 per connected hour before transfer.
+
+### Google Cloud provider in the Mac app
+
+The provider uses the shared TCP and UDP forwarding code. The fixed-destination
+trial above used a separate prototype. On December 19, 2026, local tests
+verified WebSocket authentication checks, TLS client setup, TCP and UDP
+forwarding, cancellation and rejection of the metadata address. The daemon
+validated a temporary copy of nine AWS locations with Google Stockholm added.
+The Mac menu passed three runs of 20 opens, including provider switching,
+flag checks and resizing. The offline deployment test pushed the Linux
+image to a local registry. These checks do not verify the deployed service,
+system-wide Google routing or a live 55-minute handover.

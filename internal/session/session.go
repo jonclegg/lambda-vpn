@@ -26,26 +26,20 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws/signer/v4"
 	"github.com/jonclegg/lambda-vpn/internal/flow"
 	"github.com/jonclegg/lambda-vpn/internal/tunnel"
-	"github.com/quic-go/quic-go"
 )
 
 type Config struct {
-	UID                 int
-	AWSProfile, AWSCLI  string
-	Region, URL         string
-	Control             func(string, string, syscall.RawConn) error
-	Rotate, Drain, Idle time.Duration
+	UID                  int
+	AWSProfile, AWSCLI   string
+	GoogleCLI, GoogleKey string
+	Region, URL          string
+	Control              func(string, string, syscall.RawConn) error
+	Rotate, Drain, Idle  time.Duration
 }
 type link struct {
-	endpoint   *tunnel.Endpoint
-	connection *quic.Conn
-	body       io.ReadCloser
-}
-
-func (l *link) close() {
-	l.connection.CloseWithError(0, "disconnected")
-	l.endpoint.Close()
-	l.body.Close()
+	dial  func(context.Context, string, string, func()) (net.Conn, error)
+	done  <-chan struct{}
+	close func()
 }
 
 var profileName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.@+=,:-]*$`)
@@ -54,25 +48,28 @@ func ValidateAWS(profile, executable string) error {
 	if !profileName.MatchString(profile) {
 		return errors.New("invalid AWSProfile")
 	}
+	return validateCLI(executable)
+}
+
+func validateCLI(executable string) error {
 	if !filepath.IsAbs(executable) || filepath.Clean(executable) != executable || executable == "/" || strings.ContainsAny(executable, "\x00\r\n") {
-		return errors.New("AWSCLI must be an absolute executable path")
+		return errors.New("CLI must be an absolute executable path")
 	}
 	return nil
 }
 
-// Run the user's AWS CLI without root privileges. Never store credentials in the VPN config.
-func (c Config) credentials(ctx context.Context) (aws.Credentials, error) {
+// Always run credential tools as the logged-in user, including during renewal.
+func (c Config) userCommand(ctx context.Context, args ...string) ([]byte, error) {
 	if c.UID <= 0 {
-		return aws.Credentials{}, errors.New("AWS credentials require a non-root user")
+		return nil, errors.New("credentials require a non-root user")
 	}
-	if err := ValidateAWS(c.AWSProfile, c.AWSCLI); err != nil {
-		return aws.Credentials{}, err
+	if err := validateCLI(args[0]); err != nil {
+		return nil, err
 	}
 	account, err := user.LookupId(strconv.Itoa(c.UID))
 	if err != nil {
-		return aws.Credentials{}, err
+		return nil, err
 	}
-	args := []string{c.AWSCLI, "configure", "export-credentials", "--profile", c.AWSProfile}
 	if os.Geteuid() == 0 {
 		// aws-vault must run in the logged-in user's keychain session.
 		args = append([]string{"/bin/launchctl", "asuser", account.Uid, "/usr/bin/sudo", "-n", "-H", "-u", "#" + account.Uid, "--"}, args...)
@@ -80,7 +77,15 @@ func (c Config) credentials(ctx context.Context) (aws.Credentials, error) {
 	command := exec.CommandContext(ctx, args[0], args[1:]...)
 	command.Dir = account.HomeDir
 	command.Env = []string{"HOME=" + account.HomeDir, "PATH=/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin"}
-	output, err := command.Output()
+	return command.Output()
+}
+
+func (c Config) credentials(ctx context.Context) (aws.Credentials, error) {
+	if err := ValidateAWS(c.AWSProfile, c.AWSCLI); err != nil {
+		return aws.Credentials{}, err
+	}
+	output, err := c.userCommand(ctx, c.AWSCLI, "configure", "export-credentials", "--profile", c.AWSProfile)
+
 	if err != nil {
 		return aws.Credentials{}, fmt.Errorf("could not load AWS profile %q: %w", c.AWSProfile, err)
 	}
@@ -94,6 +99,9 @@ func (c Config) credentials(ctx context.Context) (aws.Credentials, error) {
 func (c Config) open(ctx context.Context) (*link, error) {
 	setup, finish := context.WithTimeout(ctx, 25*time.Second)
 	defer finish()
+	if c.GoogleCLI != "" {
+		return c.openGoogle(setup)
+	}
 	key, err := c.credentials(setup)
 	if err != nil {
 		return nil, err
@@ -150,7 +158,13 @@ func (c Config) open(ctx context.Context) (*link, error) {
 		return nil, err
 	}
 	success = true
-	return &link{endpoint, connection, response.Body}, nil
+	return &link{
+		done: connection.Context().Done(),
+		dial: func(ctx context.Context, network, address string, activity func()) (net.Conn, error) {
+			return flow.Dial(ctx, connection, network, address, activity)
+		},
+		close: func() { connection.CloseWithError(0, "disconnected"); endpoint.Close(); response.Body.Close() },
+	}, nil
 }
 
 type Session struct {
@@ -165,7 +179,7 @@ func (s *Session) Dial(ctx context.Context, network, address string) (net.Conn, 
 	if link == nil {
 		return nil, net.ErrClosed
 	}
-	return flow.Dial(ctx, link.connection, network, address, s.touch)
+	return link.dial(ctx, network, address, s.touch)
 }
 func Start(ctx context.Context, c Config) (*Session, error) {
 	first, err := c.open(ctx)
@@ -199,8 +213,8 @@ func (s *Session) Run(ctx context.Context, rolled func()) error {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-current.connection.Context().Done():
-			return fmt.Errorf("tunnel lost: %w", context.Cause(current.connection.Context()))
+		case <-current.done:
+			return errors.New("exit connection closed")
 		case <-check.C:
 			if time.Since(time.Unix(0, s.last.Load())) >= s.config.Idle {
 				return Idle

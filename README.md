@@ -4,10 +4,11 @@
 
 <h1 align="center">Lambda VPN</h1>
 
-<p align="center">Browse from another country using your own AWS account. Pick a location in the Mac menu bar and connect when you need it.</p>
+<p align="center">Browse from another country using your own AWS or Google Cloud account. Pick a location in the Mac menu bar and connect when you need it.</p>
 
 <p align="center">
-  <a href="docs/setup.md">Install on a Mac</a> ·
+  <a href="docs/setup.md">Set up AWS</a> ·
+  <a href="docs/google.md">Set up Google Cloud</a> ·
   <a href="docs/tests.md">See test results</a> ·
   <a href="RELEASE.md">Release notes</a>
 </p>
@@ -15,10 +16,11 @@
 ## Connect
 
 1. Click the **VPN** shield in the menu bar.
-2. Choose a country and turn on the switch.
-3. Wait for **Connected** and the country name. Sites you visit through the VPN now see an AWS address in that region.
+2. If you set up both providers, choose **AWS** or **Google Cloud**.
+3. Choose a country and turn on the switch.
+4. Wait for **Connected** and the country name. Sites see the exit’s public IP address.
 
-Turn the switch off to disconnect or change countries. The app remembers your
+Turn the switch off to disconnect or change providers or countries. The app remembers your
 last choice. If you quit the menu, reopen **Lambda VPN** from Applications.
 
 **The VPN turns off after 15 minutes without traffic.** Background apps can keep
@@ -26,11 +28,11 @@ it connected. If you want it off now, use the switch.
 
 ## Check the connection
 
-For the nine built-in locations, the menu bar shows **VPN** and the active flag.
+For recognized locations, the menu bar shows **VPN** and the active flag.
 Custom regions show a checked shield beside **VPN**.
 Click **Check exit** to see which country Cloudflare reports for a fresh HTTPS
 request. An unexpected country can indicate a routing problem or a difference
-in how a site maps AWS addresses to countries. The check covers that request only.
+in how a site maps cloud addresses to countries. The check covers that request only.
 
 The tunnel carries TCP and UDP. The `ping` command uses a different protocol
 called ICMP, so it times out even when websites and DNS work. To test Google’s
@@ -45,12 +47,14 @@ DNS server from Terminal, use `dig @8.8.8.8 example.com +short`.
 | | 🇸🇪 Sweden | 🇸🇬 Singapore |
 | | 🇬🇧 United Kingdom | |
 
-All nine locations [passed a country check](docs/tests.md). Some sites block
-AWS addresses or assign them a different location.
+All nine AWS locations [passed a country check](docs/tests.md). The Google
+Cloud setup adds Stockholm, Sweden. The menu lists only the locations you
+configure for each provider. Some sites block cloud addresses or assign them
+a different location.
 
 ## What does it cost?
 
-**An hour connected to Sweden with 1 GB of outbound traffic costs about 10¢**
+**On AWS, an hour connected to Sweden with 1 GB of outbound traffic costs about 10¢**
 at the estimated rates below, before free allowances and small request charges.
 
 | Usage | Estimated cost in Stockholm |
@@ -62,6 +66,11 @@ at the estimated rates below, before free allowances and small request charges.
 Downloads leave AWS on their way to your Mac. Uploads leave AWS on their way
 to the site. Both count. Prices vary by region, and stored error logs can cost
 money even when the VPN is off.
+
+On Google Cloud, an open tunnel keeps Cloud Run active. Budget about 9¢ per
+hour at the [example rates](https://cloud.google.com/run/pricing), plus data.
+The service scales to zero when disconnected. Stored images and secrets can
+still cost money. See [Google setup and costs](docs/google.md).
 
 ## How it works
 
@@ -78,6 +87,11 @@ Once it connects, new traffic uses it. Existing connections get up to 65 more
 seconds on the old one. Your public IP can change, and long downloads or live
 connections may need to reconnect.
 
+Google Cloud uses an encrypted WebSocket over HTTPS to reach Cloud Run.
+The Mac starts a replacement session after 55 minutes. Existing connections
+get the same 65 seconds to finish. Neither provider moves an open connection
+to a new exit.
+
 ## What to know before relying on it
 
 - **Traffic coverage.** The VPN carries public IPv4 TCP and UDP traffic. It
@@ -87,7 +101,7 @@ connections may need to reconnect.
   restore normal routing. If the background service crashes, macOS can resume
   direct connections. There is no system-wide kill switch.
 - **Network requirements.** The Mac and Lambda need a direct UDP path. Networks
-  that block it can prevent the VPN from connecting.
+  that block it may still allow Google Cloud over HTTPS.
 
 For installation, adding regions or changing the idle timer, see the
 [setup guide](docs/setup.md). The repository includes [Terraform infrastructure](infra/main.tf)

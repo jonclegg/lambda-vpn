@@ -1,4 +1,4 @@
-// Package flow carries one TCP connection or UDP association per QUIC stream.
+// Package flow carries one TCP connection or UDP association per multiplexed stream.
 package flow
 
 import (
@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/hashicorp/yamux"
 	"github.com/quic-go/quic-go"
 )
 
@@ -20,24 +21,32 @@ func Public(ip netip.Addr) bool {
 	return ip.Is4() && ip.IsGlobalUnicast() && !ip.IsPrivate() && !shared.Contains(ip) && ip.As4()[0] != 0 && ip.As4()[0] < 240
 }
 
-type channel struct {
+type quicStream struct {
 	*quic.Stream
 	connection *quic.Conn
-	datagram   bool
-	activity   func()
-	writer     sync.Mutex
 }
 
-func (c *channel) LocalAddr() net.Addr  { return c.connection.LocalAddr() }
-func (c *channel) RemoteAddr() net.Addr { return c.connection.RemoteAddr() }
+func (s quicStream) LocalAddr() net.Addr  { return s.connection.LocalAddr() }
+func (s quicStream) RemoteAddr() net.Addr { return s.connection.RemoteAddr() }
+
+type channel struct {
+	net.Conn
+	datagram bool
+	activity func()
+	writer   sync.Mutex
+}
+
+// Both yamux and QUIC use Close for a write half-close.
 func (c *channel) CloseWrite() error {
 	c.writer.Lock()
 	defer c.writer.Unlock()
-	return c.Stream.Close()
+	return c.Conn.Close()
 }
 func (c *channel) Close() error {
-	c.CancelRead(0)
-	c.SetWriteDeadline(time.Now())
+	if stream, ok := c.Conn.(quicStream); ok {
+		stream.CancelRead(0)
+	}
+	c.SetDeadline(time.Now())
 	return c.CloseWrite()
 }
 func (c *channel) Read(b []byte) (int, error) {
@@ -45,16 +54,16 @@ func (c *channel) Read(b []byte) (int, error) {
 	var err error
 	if c.datagram {
 		var header [2]byte
-		if _, err = io.ReadFull(c.Stream, header[:]); err != nil {
+		if _, err = io.ReadFull(c.Conn, header[:]); err != nil {
 			return 0, err
 		}
 		size := int(binary.BigEndian.Uint16(header[:]))
 		if size > len(b) {
 			return 0, io.ErrShortBuffer
 		}
-		n, err = io.ReadFull(c.Stream, b[:size])
+		n, err = io.ReadFull(c.Conn, b[:size])
 	} else {
-		n, err = c.Stream.Read(b)
+		n, err = c.Conn.Read(b)
 	}
 	if n > 0 {
 		c.activity()
@@ -68,11 +77,11 @@ func (c *channel) Write(b []byte) (int, error) {
 		if len(b) > 65507 {
 			return 0, io.ErrShortBuffer
 		}
-		if _, err := c.Stream.Write(binary.BigEndian.AppendUint16(nil, uint16(len(b)))); err != nil {
+		if _, err := c.Conn.Write(binary.BigEndian.AppendUint16(nil, uint16(len(b)))); err != nil {
 			return 0, err
 		}
 	}
-	n, err := c.Stream.Write(b)
+	n, err := c.Conn.Write(b)
 	if n > 0 {
 		c.activity()
 	}
@@ -80,18 +89,60 @@ func (c *channel) Write(b []byte) (int, error) {
 }
 
 func Dial(ctx context.Context, connection *quic.Conn, network, address string, activity func()) (net.Conn, error) {
+	return dial(ctx, network, address, activity, func(ctx context.Context) (net.Conn, error) {
+		stream, err := connection.OpenStreamSync(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return quicStream{stream, connection}, nil
+	})
+}
+
+func DialGoogle(ctx context.Context, streams *yamux.Session, network, address string, activity func()) (net.Conn, error) {
+	return dial(ctx, network, address, activity, func(ctx context.Context) (net.Conn, error) {
+		// yamux has no context-aware Open. Release a late stream on cancellation.
+		type result struct {
+			stream net.Conn
+			err    error
+		}
+		opened := make(chan result)
+		go func() {
+			stream, err := streams.Open()
+			select {
+			case opened <- result{stream, err}:
+			case <-ctx.Done():
+				if stream != nil {
+					stream.Close()
+				}
+			}
+		}()
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case outcome := <-opened:
+			return outcome.stream, outcome.err
+		}
+	})
+}
+
+func dial(ctx context.Context, network, address string, activity func(), open func(context.Context) (net.Conn, error)) (net.Conn, error) {
 	target, err := netip.ParseAddrPort(address)
 	if err != nil || !Public(target.Addr()) || target.Port() == 0 || network != "tcp" && network != "udp" {
 		return nil, errors.New("unsupported destination")
 	}
-	stream, err := connection.OpenStreamSync(ctx)
+	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	stream, err := open(ctx)
 	if err != nil {
 		return nil, err
 	}
-	c := &channel{Stream: stream, connection: connection, datagram: network == "udp", activity: activity}
-	stream.SetDeadline(time.Now().Add(12 * time.Second))
-	stop := context.AfterFunc(ctx, func() { stream.CancelRead(1); stream.CancelWrite(1) })
-	defer stop()
+	c := &channel{Conn: stream, datagram: network == "udp", activity: activity}
+	deadline, _ := ctx.Deadline()
+	stream.SetDeadline(deadline)
+	stop := context.AfterFunc(ctx, func() { stream.SetDeadline(time.Now()) })
 	header := []byte{6}
 	if c.datagram {
 		header[0] = 17
@@ -104,6 +155,9 @@ func Dial(ctx context.Context, connection *quic.Conn, network, address string, a
 			err = errors.New("exit rejected destination")
 		}
 	}
+	if !stop() {
+		err = ctx.Err()
+	}
 	if err != nil {
 		c.Close()
 		return nil, err
@@ -113,22 +167,52 @@ func Dial(ctx context.Context, connection *quic.Conn, network, address string, a
 }
 
 func Serve(ctx context.Context, connection *quic.Conn) {
+	serve(ctx, func(ctx context.Context) (net.Conn, error) {
+		stream, err := connection.AcceptStream(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return quicStream{stream, connection}, nil
+	})
+}
+
+func ServeGoogle(ctx context.Context, streams *yamux.Session) {
+	serve(ctx, func(ctx context.Context) (net.Conn, error) {
+		return streams.AcceptStreamWithContext(ctx)
+	})
+}
+
+func serve(ctx context.Context, accept func(context.Context) (net.Conn, error)) {
 	ctx, cancel := context.WithCancel(ctx)
 	var workers sync.WaitGroup
 	defer workers.Wait()
 	defer cancel()
+	dialer := net.Dialer{Timeout: 9 * time.Second}
+	// Match the QUIC stream ceiling so a multiplexed session cannot open
+	// unlimited upstream sockets on the exit.
+	slots := make(chan struct{}, 1024)
 	for {
-		stream, err := connection.AcceptStream(ctx)
+		stream, err := accept(ctx)
 		if err != nil {
 			return
 		}
-		workers.Go(func() { forward(ctx, stream) })
+		select {
+		case slots <- struct{}{}:
+			workers.Go(func() {
+				defer func() { <-slots }()
+				forward(ctx, stream, dialer.DialContext)
+			})
+		default:
+			stream.Close()
+		}
 	}
 }
 
-func forward(ctx context.Context, stream *quic.Stream) {
-	c := &channel{Stream: stream, activity: func() {}}
+func forward(ctx context.Context, stream net.Conn, connect func(context.Context, string, string) (net.Conn, error)) {
+	c := &channel{Conn: stream, activity: func() {}}
 	defer c.Close()
+	interrupt := context.AfterFunc(ctx, func() { c.Close() })
+	defer interrupt()
 	stream.SetDeadline(time.Now().Add(12 * time.Second))
 	var header [7]byte
 	if _, err := io.ReadFull(stream, header[:]); err != nil {
@@ -145,7 +229,7 @@ func forward(ctx context.Context, stream *quic.Stream) {
 	} else if header[0] != 6 {
 		return
 	}
-	upstream, err := (&net.Dialer{Timeout: 9 * time.Second}).DialContext(ctx, network, target.String())
+	upstream, err := connect(ctx, network, target.String())
 	if err != nil {
 		stream.Write([]byte{1})
 		return
@@ -155,26 +239,46 @@ func forward(ctx context.Context, stream *quic.Stream) {
 		return
 	}
 	stream.SetDeadline(time.Time{})
-	stop := context.AfterFunc(ctx, func() { upstream.Close(); stream.CancelRead(1); stream.CancelWrite(1) })
+	stop := context.AfterFunc(ctx, func() { upstream.Close() })
 	defer stop()
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_, err := io.CopyBuffer(upstream, c, make([]byte, 65536))
+		err := copyPayload(upstream, c, c.datagram)
 		if tcp, ok := upstream.(*net.TCPConn); ok && err == nil {
 			tcp.CloseWrite()
 		} else {
 			upstream.Close()
 		}
 	}()
-	io.CopyBuffer(c, upstream, make([]byte, 65536))
+	copyPayload(c, upstream, c.datagram)
 	c.CloseWrite()
 	if c.datagram {
-		c.CancelRead(0)
+		c.SetReadDeadline(time.Now())
 	}
 	select {
 	case <-done:
 	case <-ctx.Done():
 	case <-time.After(30 * time.Second):
+	}
+}
+
+// io.Copy skips zero-length reads, which are valid UDP datagrams.
+func copyPayload(destination, source net.Conn, datagram bool) error {
+	if !datagram {
+		_, err := io.Copy(destination, source)
+		return err
+	}
+	buffer := make([]byte, 65535)
+	for {
+		count, err := source.Read(buffer)
+		if err != nil {
+			return err
+		}
+		if written, err := destination.Write(buffer[:count]); err != nil {
+			return err
+		} else if written != count {
+			return io.ErrShortWrite
+		}
 	}
 }

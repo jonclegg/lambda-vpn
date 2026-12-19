@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestConfig(t *testing.T) {
@@ -35,5 +37,33 @@ func TestConfig(t *testing.T) {
 		if _, err := load([]byte(bad)); err == nil {
 			t.Error("accepted invalid config", bad)
 		}
+	}
+}
+
+func TestProviders(t *testing.T) {
+	const key = "12345678901234567890123456789012"
+	google := `{"UID":501,"GoogleCLI":"/opt/homebrew/bin/gcloud","IdleMinutes":15,"Exits":{"europe-north2":{"Provider":"Google Cloud","Country":"Sweden","URL":"https://vpn-123.europe-north2.run.app","GoogleKey":"` + key + `"}}}`
+	for _, bad := range []string{strings.Replace(google, key, "short", 1), strings.Replace(google, "Google Cloud", "Other", 1), strings.Replace(google, "run.app", "run.app.example", 1), strings.Replace(google, "north2", "north1", 1), strings.Replace(google, "/opt/homebrew/bin/", "", 1)} {
+		if _, err := load([]byte(bad)); err == nil {
+			t.Fatal("accepted invalid Google settings")
+		}
+	}
+	if _, err := load([]byte(google)); err != nil {
+		t.Fatal(err)
+	}
+	mixed := strings.Replace(google, `"Exits":{`, `"AWSProfile":"test","AWSCLI":"/bin/aws","Exits":{"eu-north-1":{"Country":"Sweden","URL":"https://abc.lambda-url.eu-north-1.on.aws/"},`, 1)
+	c, err := load([]byte(mixed))
+	if err != nil {
+		t.Fatal(err)
+	}
+	aws := c.settings.sessionConfig("eu-north-1")
+	cloud := c.settings.sessionConfig("europe-north2")
+	if cloud.GoogleKey != key || cloud.AWSCLI != "" || cloud.Rotate != 55*time.Minute || aws.GoogleCLI != "" || aws.Rotate != 13*time.Minute {
+		t.Fatal("wrong provider configuration")
+	}
+	status := c.request(t.Context(), "status", "")
+	encoded, err := json.Marshal(status)
+	if err != nil || strings.Contains(string(encoded), key) || status.Providers["eu-north-1"] != "AWS" || status.Providers["europe-north2"] != "Google Cloud" {
+		t.Fatal("invalid provider status")
 	}
 }

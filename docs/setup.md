@@ -1,13 +1,14 @@
 # Set up Lambda VPN in your AWS account
 
-[Back to Lambda VPN](../README.md) · [Test results](tests.md)
+[Back to Lambda VPN](../README.md) · [Set up Google Cloud](google.md) · [Test results](tests.md)
 
 You need an Apple Silicon Mac, Xcode command line tools, Go 1.27.5, Python 3,
 AWS CLI v2 and Terraform 1.9 or later. Use the repository root and run the
 commands as your normal Mac user. You will need administrator access to install
 the background service. The AWS setup is independent of the Dell proxy.
 
-If the VPN is already installed, see [Update the menu](#update-the-menu).
+Adding Google Cloud requires the [Google setup and full installer](google.md).
+For menu-only changes, see [Update the menu](#update-the-menu).
 For the original nine exits, use [Existing installations](#existing-installations).
 
 ## 1. Choose your account and regions
@@ -147,8 +148,9 @@ and short-lived certificates over an IAM-signed streaming Function URL. They
 authenticate each other with TLS 1.3 over QUIC.
 
 The service routes IPv4 and IPv6 into a virtual interface called utun. gVisor
-turns packets into flows. Each supported flow gets a QUIC stream, and Lambda
-opens the destination socket. UDP messages use reliable delivery, so packet
+turns packets into flows. On AWS, each flow gets a QUIC stream to Lambda. On Google Cloud, each flow
+gets a yamux stream over a single authenticated WebSocket to Cloud Run.
+The selected exit opens the destination socket. UDP messages use reliable delivery, so packet
 loss can delay later messages.
 
 The service asks macOS to send DNS requests through the tunnel to 1.1.1.1.
