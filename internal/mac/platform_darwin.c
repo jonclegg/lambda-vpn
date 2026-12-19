@@ -24,7 +24,7 @@ int connectTunnel(int descriptor, char *name) {
 
 // configd removes this resolver even if launchd kills the daemon.
 SCDynamicStoreRef addResolver(const char *name) {
-    SCDynamicStoreRef store = SCDynamicStoreCreate(NULL, CFSTR("Stealthbox VPN"), NULL, NULL);
+    SCDynamicStoreRef store = SCDynamicStoreCreate(NULL, CFSTR("Lambda VPN"), NULL, NULL);
     if (!store) return NULL;
     int priority = 1;
     CFNumberRef order = CFNumberCreate(NULL, kCFNumberIntType, &priority);
@@ -38,7 +38,7 @@ SCDynamicStoreRef addResolver(const char *name) {
     CFDictionaryRef settings = CFDictionaryCreate(NULL, keys, values, 4,
         &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
     Boolean success = SCDynamicStoreAddTemporaryValue(store,
-        CFSTR("State:/Network/Service/StealthboxVPN/DNS"), settings);
+        CFSTR("State:/Network/Service/lambda-vpn/DNS"), settings);
     CFRelease(settings);
     for (int i = 0; i < 4; i++) CFRelease(values[i]);
     CFRelease(order);

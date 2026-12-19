@@ -9,15 +9,21 @@ import time
 def control(action, region=""):
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
         connection.settimeout(5)
-        connection.connect("/var/run/stealthbox-vpn.sock")
+        connection.connect("/var/run/lambda-vpn.sock")
         connection.sendall(json.dumps({"action": action, "region": region}).encode() + b"\n")
         return json.loads(connection.makefile().readline())
 
 
-def wait_for(state):
+def wait_for(state, *, starting=False):
     deadline = time.monotonic() + 45
     while time.monotonic() < deadline:
-        result = control("status")
+        try:
+            result = control("status")
+        except (FileNotFoundError, ConnectionRefusedError, PermissionError):
+            if not starting:
+                raise
+            time.sleep(0.25)
+            continue
         if result["state"] == state:
             return
         if result["state"] in ("blocked", "error"):

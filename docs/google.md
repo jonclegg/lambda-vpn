@@ -83,7 +83,7 @@ gcloud secrets versions access 1 --secret=lambda-vpn-key --project="$project" |
 ```
 
 The pipe keeps the key out of the command line and terminal output. Protect
-the user config and its installed copy at `/etc/stealthbox-vpn.json`. Both
+the user config and its installed copy at `/etc/lambda-vpn.json`. Both
 contain the key. Existing AWS locations stay in the config. Select the
 Google Cloud exit for Sweden, connect and use **Check exit** to verify the
 reported location. A successful connection does not guarantee that every

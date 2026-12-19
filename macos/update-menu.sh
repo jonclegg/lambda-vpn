@@ -11,6 +11,10 @@ if [[ $EUID == 0 || ! -f "$agent" || -L "$app" || ! -w /Applications ||
     echo "Run as the logged-in owner of an existing Lambda VPN installation." >&2
     exit 1
 fi
+if ! launchctl print system/com.jonclegg.lambda-vpn.daemon >/dev/null 2>&1; then
+    echo "Run the full installer to update the VPN service before updating the menu." >&2
+    exit 1
+fi
 build=$(mktemp -d)
 cleanup() {
     if [[ -d "$build/previous.app" ]]; then

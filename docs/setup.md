@@ -73,7 +73,7 @@ python3 configure.py --terraform &&
 
 The config records your CLI path, profile name, user ID, idle timeout and the
 deployed URLs. It contains no AWS keys. The installer validates it, copies it
-to `/etc/stealthbox-vpn.json`, installs a root launchd service and opens the
+to `/etc/lambda-vpn.json`, installs a root launchd service and opens the
 locally signed menu app with the VPN off.
 
 To change the default 15-minute timeout, edit `IdleMinutes` in the user config
@@ -84,10 +84,18 @@ deletion on the next apply.
 
 ## Existing installations
 
+If you already have a working AWS or Google Cloud configuration, disconnect
+and run the full installer once to rename the Mac service. The menu and
+service use a new socket and must be updated together. This keeps the same
+locations, login settings and selected region. No cloud changes are needed.
+
+```bash
+bash macos/install.sh "$HOME/Library/Application Support/Lambda VPN/config.json"
+```
+
 The original `stealthbox-mac-vpn` functions and their shared role are outside
-Terraform. They can keep running unchanged. To install a new daemon against
-those nine exits, regenerate the config first. Older files lack the required
-`AWSProfile` and `AWSCLI` fields.
+Terraform. They can keep running unchanged. Only regenerate the original nine exits if your old AWS config lacks
+`AWSProfile` or `AWSCLI`.
 
 ```bash
 export AWS_PROFILE=jclegg

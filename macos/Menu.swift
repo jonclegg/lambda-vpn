@@ -27,7 +27,7 @@ func request(_ action: String, region: String) throws -> Status {
     address.sun_family = sa_family_t(AF_UNIX)
     address.sun_len = UInt8(MemoryLayout.size(ofValue: address))
     withUnsafeMutableBytes(of: &address.sun_path) { path in
-        path.copyBytes(from: "/var/run/stealthbox-vpn.sock".utf8CString.map { UInt8(bitPattern: $0) })
+        path.copyBytes(from: "/var/run/lambda-vpn.sock".utf8CString.map { UInt8(bitPattern: $0) })
     }
     let result = withUnsafePointer(to: &address) {
         $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
@@ -264,6 +264,7 @@ struct LocationRow: View {
 }
 
 struct Panel: View {
+    let showAbout: () -> Void
     @ObservedObject var connection: Connection
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -321,7 +322,7 @@ struct Panel: View {
             }.scrollBounceBehavior(.basedOnSize)
             Divider()
             HStack {
-                Button("About Lambda VPN") { NSApp.orderFrontStandardAboutPanel(nil) }
+                Button("About Lambda VPN", action: showAbout)
                 Spacer()
                 Button(connection.status.state == "unavailable" ? "Quit app only" : "Quit") { NSApp.terminate(nil) }
                     .disabled(!connection.ready && connection.status.state != "unavailable")
@@ -388,7 +389,7 @@ final class Menu: NSObject, NSApplicationDelegate {
         background.wantsLayer = true
         background.layer?.cornerRadius = 16
         background.layer?.masksToBounds = true
-        let content = NSHostingView(rootView: Panel(connection: connection))
+        let content = NSHostingView(rootView: Panel(showAbout: { [weak self] in self?.showAbout() }, connection: connection))
         content.sizingOptions = []
         content.frame = background.bounds
         content.autoresizingMask = [.width, .height]
@@ -445,6 +446,16 @@ final class Menu: NSObject, NSApplicationDelegate {
         let description = "Lambda VPN · " + connection.provider + " · " + connection.heading + (connection.connected ? "" : " · " + connection.country)
         button?.toolTip = description
         button?.setAccessibilityLabel(description)
+    }
+
+    func showAbout() {
+        // The status panel floats above normal windows without activating the app.
+        panel.orderOut(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        NSApp.orderFrontStandardAboutPanel(options: [
+            .applicationName: "Lambda VPN",
+            .credits: NSAttributedString(string: "Connect through your own AWS or Google Cloud account.")
+        ])
     }
 
     @objc func screenChanged() { panel.orderOut(nil) }
