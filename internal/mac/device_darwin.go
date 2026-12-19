@@ -1,0 +1,217 @@
+// Package mac owns the system routes for one active utun.
+package mac
+
+/*
+#cgo LDFLAGS: -framework CoreFoundation -framework SystemConfiguration
+#include <SystemConfiguration/SystemConfiguration.h>
+#include <net/if.h>
+#include <netinet/in.h>
+#include <sys/sys_domain.h>
+int connectTunnel(int descriptor, char *name);
+SCDynamicStoreRef addResolver(void);
+static void removeResolver(SCDynamicStoreRef store) { CFRelease(store); }
+*/
+import "C"
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"os/exec"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"syscall"
+	"time"
+)
+
+var physicalIndex atomic.Int32
+
+func run(program string, arguments ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	output, err := exec.CommandContext(ctx, program, arguments...).CombinedOutput()
+	if err != nil {
+		return "", fmt.Errorf("%s %v: %w: %s", program, arguments, err, output)
+	}
+	return string(output), nil
+}
+
+func routeInterface(destination string) (string, error) {
+	family := "-inet"
+	if strings.Contains(destination, ":") {
+		family = "-inet6"
+	}
+	result, err := run("/sbin/route", "-n", "get", family, destination)
+	if err != nil {
+		return "", err
+	}
+	for _, line := range strings.Split(result, "\n") {
+		if name, found := strings.CutPrefix(strings.TrimSpace(line), "interface:"); found {
+			return strings.TrimSpace(name), nil
+		}
+	}
+	return "", errors.New("missing interface for " + destination)
+}
+
+// Prepare must run before creating any transport sockets.
+func Prepare() error {
+	name, err := routeInterface("default")
+	if err != nil {
+		return err
+	}
+	if strings.HasPrefix(name, "utun") {
+		return errors.New("another VPN owns the default route")
+	}
+	device, err := net.InterfaceByName(name)
+	if err != nil {
+		return err
+	}
+	physicalIndex.Store(int32(device.Index))
+	return nil
+}
+
+func Protect(network, address string, connection syscall.RawConn) error {
+	index := int(physicalIndex.Load())
+	if index == 0 {
+		return errors.New("missing physical interface")
+	}
+	level, option := syscall.IPPROTO_IP, int(C.IP_BOUND_IF)
+	if strings.HasSuffix(network, "6") {
+		level, option = syscall.IPPROTO_IPV6, int(C.IPV6_BOUND_IF)
+	}
+	var bindError error
+	err := connection.Control(func(descriptor uintptr) {
+		bindError = syscall.SetsockoptInt(int(descriptor), level, option, index)
+	})
+	return errors.Join(err, bindError)
+}
+
+type tunnel struct {
+	file       *os.File
+	resolver   C.SCDynamicStoreRef
+	closeOnce  sync.Once
+	closeError error
+}
+
+func Open() (io.ReadWriteCloser, error) {
+	descriptor, err := syscall.Socket(C.AF_SYSTEM, syscall.SOCK_DGRAM, C.SYSPROTO_CONTROL)
+	if err != nil {
+		return nil, err
+	}
+	syscall.CloseOnExec(descriptor)
+	var buffer [C.IFNAMSIZ]C.char
+	if result, err := C.connectTunnel(C.int(descriptor), &buffer[0]); result < 0 {
+		syscall.Close(descriptor)
+		return nil, fmt.Errorf("connect utun: %w", err)
+	}
+	if err := syscall.SetNonblock(descriptor, true); err != nil {
+		syscall.Close(descriptor)
+		return nil, err
+	}
+	name := C.GoString(&buffer[0])
+	device := &tunnel{file: os.NewFile(uintptr(descriptor), name)}
+	if err := device.configure(name); err != nil {
+		return nil, errors.Join(err, device.Close())
+	}
+	return device, nil
+}
+
+func (device *tunnel) configure(name string) error {
+	// Interface routes disappear with the utun descriptor. Leave the original
+	// default routes intact for sockets scoped to the physical interface.
+	for _, args := range [][]string{
+		{"/sbin/ifconfig", name, "inet", "198.18.0.1", "198.18.0.2", "mtu", "1280", "up"},
+		{"/sbin/ifconfig", name, "inet6", "fdc1:57ea:17::1", "prefixlen", "128", "alias"},
+		{"/sbin/route", "-n", "add", "-inet", "0.0.0.0/1", "-interface", name},
+		{"/sbin/route", "-n", "add", "-inet", "128.0.0.0/1", "-interface", name},
+		{"/sbin/route", "-n", "add", "-inet6", "::/1", "-interface", name},
+		{"/sbin/route", "-n", "add", "-inet6", "8000::/1", "-interface", name},
+	} {
+		if _, err := run(args[0], args[1:]...); err != nil {
+			return err
+		}
+	}
+	for _, destination := range []string{"1.1.1.1", "208.67.222.222", "2606:4700:4700::1111"} {
+		current, err := routeInterface(destination)
+		if err != nil {
+			return err
+		}
+		if current != name {
+			return fmt.Errorf("%s still routes through %s", destination, current)
+		}
+	}
+	device.resolver = C.addResolver()
+	if device.resolver == 0 {
+		return errors.New("cannot add temporary DNS resolver")
+	}
+	// Wait for configd to publish the resolver before reporting success.
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		settings, err := run("/usr/sbin/scutil", "--dns")
+		if err != nil {
+			return err
+		}
+		if usingTunnelResolver(settings) {
+			return nil
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return errors.New("macOS did not select the tunnel DNS resolver")
+}
+
+func usingTunnelResolver(settings string) bool {
+	for _, line := range strings.Split(settings, "\n") {
+		key, value, found := strings.Cut(line, ":")
+		if found && strings.TrimSpace(key) == "nameserver[0]" {
+			return strings.TrimSpace(value) == "1.1.1.1"
+		}
+	}
+	return false
+}
+
+func (device *tunnel) Close() error {
+	device.closeOnce.Do(func() {
+		if device.resolver != 0 {
+			C.removeResolver(device.resolver)
+		}
+		device.closeError = device.file.Close()
+	})
+	return device.closeError
+}
+
+func (device *tunnel) Read(packet []byte) (int, error) {
+	var frame [1284]byte
+	count, err := device.file.Read(frame[:])
+	if err != nil {
+		return 0, err
+	}
+	if count < 5 {
+		return 0, io.ErrUnexpectedEOF
+	}
+	if count-4 > len(packet) {
+		return 0, io.ErrShortBuffer
+	}
+	return copy(packet, frame[4:count]), nil
+}
+
+func (device *tunnel) Write(packet []byte) (int, error) {
+	if len(packet) == 0 || len(packet) > 1280 {
+		return 0, syscall.EMSGSIZE
+	}
+	var frame [1284]byte
+	switch packet[0] >> 4 {
+	case 4:
+		frame[3] = syscall.AF_INET
+	case 6:
+		frame[3] = syscall.AF_INET6
+	default:
+		return 0, syscall.EAFNOSUPPORT
+	}
+	copy(frame[4:], packet)
+	count, err := device.file.Write(frame[:len(packet)+4])
+	return max(0, count-4), err
+}
