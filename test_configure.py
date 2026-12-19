@@ -23,7 +23,7 @@ class ConfigurationTests(unittest.TestCase):
             self.assertEqual(output.call_args.args[0][-3:], ["output", "-json", "exits"])
             self.assertEqual(json.loads(path.read_text()), {
                 "AWSProfile": "vpn-client", "AWSCLI": "/usr/local/bin/aws",
-                "UID": os.getuid(), "IdleMinutes": 37, "Exits": exits,
+                "UID": os.getuid(), "Exits": exits,
             })
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
             previous = path.read_bytes()

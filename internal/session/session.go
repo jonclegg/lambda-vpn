@@ -35,12 +35,12 @@ type Config struct {
 	GoogleCLI, GoogleKey string
 	Region, URL          string
 	Control              func(string, string, syscall.RawConn) error
-	Rotate, Drain, Idle  time.Duration
+	Rotate, Drain        time.Duration
 }
 type link struct {
 	replaced chan struct{}
 	ping     func(context.Context, netip.Addr, []byte) error
-	dial     func(context.Context, string, string, func()) (net.Conn, error)
+	dial     func(context.Context, string, string) (net.Conn, error)
 	done     <-chan struct{}
 	close    func()
 }
@@ -167,8 +167,8 @@ func (c Config) open(ctx context.Context) (*link, error) {
 	success = true
 	return &link{
 		done: connection.Context().Done(),
-		dial: func(ctx context.Context, network, address string, activity func()) (net.Conn, error) {
-			return flow.Dial(ctx, connection, network, address, activity)
+		dial: func(ctx context.Context, network, address string) (net.Conn, error) {
+			return flow.Dial(ctx, connection, network, address)
 		},
 		close: func() { connection.CloseWithError(0, "disconnected"); endpoint.Close(); response.Body.Close() },
 	}, nil
@@ -178,16 +178,14 @@ type Session struct {
 	config  Config
 	refresh chan *link
 	active  atomic.Pointer[link]
-	last    atomic.Int64
 }
 
-func (s *Session) touch() { s.last.Store(time.Now().UnixNano()) }
 func (s *Session) Dial(ctx context.Context, network, address string) (net.Conn, error) {
 	current := s.active.Load()
 	if current == nil {
 		return nil, net.ErrClosed
 	}
-	connection, err := current.dial(ctx, network, address, s.touch)
+	connection, err := current.dial(ctx, network, address)
 	if err == nil || ctx.Err() != nil || s.config.GoogleCLI != "" {
 		return connection, err
 	}
@@ -213,7 +211,7 @@ func (s *Session) Dial(ctx context.Context, network, address string) (net.Conn, 
 		if next == nil {
 			return nil, err
 		}
-		return next.dial(ctx, network, address, s.touch)
+		return next.dial(ctx, network, address)
 	case <-time.After(8 * time.Second):
 		return nil, err
 	}
@@ -226,11 +224,8 @@ func Start(ctx context.Context, c Config) (*Session, error) {
 	first.replaced = make(chan struct{})
 	s := &Session{config: c, refresh: make(chan *link, 1)}
 	s.active.Store(first)
-	s.touch()
 	return s, nil
 }
-
-var Idle = errors.New("disconnected after inactivity")
 
 func (s *Session) Run(ctx context.Context, rolled func()) error {
 	return s.run(ctx, rolled, s.config.open)
@@ -245,8 +240,6 @@ func (s *Session) run(ctx context.Context, rolled func(), open func(context.Cont
 	rotation := time.NewTimer(s.config.Rotate)
 	retry := 2 * time.Second
 	defer rotation.Stop()
-	check := time.NewTicker(time.Second)
-	defer check.Stop()
 	var draining *link
 	var deadline <-chan time.Time
 	defer func() {
@@ -269,11 +262,6 @@ func (s *Session) run(ctx context.Context, rolled func(), open func(context.Cont
 				continue
 			}
 			lastRecovery = time.Now()
-		case <-check.C:
-			if time.Since(time.Unix(0, s.last.Load())) >= s.config.Idle {
-				return Idle
-			}
-			continue
 		case <-deadline:
 			draining.close()
 			draining = nil
@@ -324,9 +312,5 @@ func (s *Session) Ping(ctx context.Context, address netip.Addr, payload []byte) 
 	if current == nil || current.ping == nil {
 		return net.ErrClosed
 	}
-	if err := current.ping(ctx, address, payload); err != nil {
-		return err
-	}
-	s.touch()
-	return nil
+	return current.ping(ctx, address, payload)
 }

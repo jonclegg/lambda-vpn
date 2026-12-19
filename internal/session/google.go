@@ -76,8 +76,8 @@ func connectGoogle(ctx context.Context, config *websocket.Config) (*link, error)
 		ping: func(ctx context.Context, address netip.Addr, payload []byte) error {
 			return flow.PingGoogle(ctx, streams, address, payload)
 		},
-		dial: func(ctx context.Context, network, address string, activity func()) (net.Conn, error) {
-			return flow.DialGoogle(ctx, streams, network, address, activity)
+		dial: func(ctx context.Context, network, address string) (net.Conn, error) {
+			return flow.DialGoogle(ctx, streams, network, address)
 		},
 		close: func() { socket.SetWriteDeadline(time.Now().Add(time.Second)); streams.Close() },
 	}, nil

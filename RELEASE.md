@@ -83,3 +83,9 @@ Existing users should disconnect and run the full Mac installer once. No
 cloud update is needed. For a fresh installation run `python3 setup.py`
 and review the proposed deployment. Estimated connected compute in Stockholm
 is $0.013 per hour on AWS or $0.091 on Google Cloud, plus data and storage.
+
+# 2026-12-19 · [PR #11](https://github.com/jonclegg/lambda-vpn/pull/11)
+
+Lambda VPN stays connected without traffic on AWS and Google Cloud. Disconnect
+and reinstall the Mac service. Existing configs work unchanged. No cloud update
+is needed. Connected time keeps accruing at the usual rates while idle.

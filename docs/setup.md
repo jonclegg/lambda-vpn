@@ -103,13 +103,13 @@ python3 configure.py --terraform &&
   bash macos/install.sh "$HOME/Library/Application Support/Lambda VPN/config.json"
 ```
 
-The config records your CLI path, profile name, user ID, idle timeout and the
+The config records your CLI path, profile name, user ID and the
 deployed URLs. It contains no AWS keys. The installer validates it, copies it
 to `/etc/lambda-vpn.json`, installs a root launchd service and opens the
 locally signed menu app with the VPN off.
 
-To change the default 15-minute timeout, edit `IdleMinutes` in the user config
-above (1–1440) and rerun the installer. To change regions, edit the Terraform
+The VPN stays connected while idle. The service ignores `IdleMinutes` in older
+configs. To change regions, edit the Terraform
 settings, repeat step 2 using the deployment profile and repeat step 3 using
 the client profile. Removing a region from the map schedules its resources for
 deletion on the next apply.
