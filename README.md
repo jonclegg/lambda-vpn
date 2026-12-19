@@ -31,7 +31,7 @@ service](docs/setup.md#existing-installations) without redeploying your exits.
 ## Connect
 
 1. Click **VPN** in the Mac menu bar.
-2. Choose a provider and country, then turn on the switch.
+2. If both providers are available, pick one. Choose a country and turn on the switch.
 3. Wait for **Connected** and the country name. Click **Check exit** to see
    where Cloudflare places your connection.
 
@@ -100,7 +100,7 @@ logs, images and secrets may still cost money.
 
 ## How it works
 
-Suppose you pick Japan. Your Mac starts an AWS Lambda function in Tokyo and opens an
+Suppose you choose AWS and Japan. Your Mac starts a Lambda function in Tokyo and opens an
 encrypted connection directly to it. The function connects to websites on
 your behalf. Switching off ends the session and restores normal routing.
 
