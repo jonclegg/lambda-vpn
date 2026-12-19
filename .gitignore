@@ -1,2 +1,9 @@
 .claude/
 __pycache__/
+infra/.terraform/
+infra/*.tfstate*
+infra/*.tfvars
+infra/*.tfvars.json
+infra/*.tfplan
+infra/exit.zip
+infra/crash*.log
