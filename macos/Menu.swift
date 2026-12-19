@@ -97,7 +97,7 @@ final class Connection: ObservableObject {
                 do { return try request(action, region: region) }
                 catch {
                     return Status(state: "unavailable", region: nil,
-                                  message: error.localizedDescription, regions: nil)
+                                  message: "VPN status unknown. Quitting the app will not disconnect a running VPN. " + error.localizedDescription, regions: nil)
                 }
             }.value
             if action == "status" { polling = false }
@@ -181,8 +181,8 @@ struct Panel: View {
             HStack {
                 Button("About Lambda VPN") { NSApp.orderFrontStandardAboutPanel(nil) }
                 Spacer()
-                Button("Quit") { NSApp.terminate(nil) }
-                    .disabled(!connection.ready)
+                Button(connection.status.state == "unavailable" ? "Quit app only" : "Quit") { NSApp.terminate(nil) }
+                    .disabled(!connection.ready && connection.status.state != "unavailable")
                     .help("Disconnect before quitting")
                     .keyboardShortcut("q")
             }.buttonStyle(.link).font(.callout).padding(.horizontal, 8)

@@ -28,6 +28,13 @@ fi
 if launchctl print "$domain/com.stealthbox.menu" >/dev/null 2>&1; then
     launchctl bootout "$domain/com.stealthbox.menu"
 fi
+# Finder can reopen the app independently of its login agent.
+if ! /usr/bin/pkill -U "$UID" -fx '/Applications/Lambda VPN[.]app/Contents/MacOS/Lambda VPN'; then
+    if /usr/bin/pgrep -U "$UID" -fx '/Applications/Lambda VPN[.]app/Contents/MacOS/Lambda VPN' >/dev/null; then
+        echo "Quit Lambda VPN before continuing." >&2
+        exit 1
+    fi
+fi
 if launchctl print system/com.stealthbox.vpn >/dev/null 2>&1; then
     sudo launchctl bootout system/com.stealthbox.vpn
 fi

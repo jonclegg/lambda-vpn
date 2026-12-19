@@ -6,6 +6,10 @@ if [[ $# != 1 || -z $1 ]]; then
 fi
 mkdir -p "$1"
 output=$(realpath "$1")
+if [[ -e "$output/Lambda VPN.app" || -e "$output/stealthbox-vpn" ]]; then
+    echo 'Use a clean output directory. Build products already exist.' >&2
+    exit 1
+fi
 cd "$(dirname "$0")/.."
 temporary=$(mktemp -d)
 trap 'rm -rf "$temporary"' EXIT
@@ -19,8 +23,4 @@ swiftc -swift-version 6 -O macos/Menu.swift -o "$bundle/Contents/MacOS/Lambda VP
 codesign --force --sign - --identifier com.jonclegg.lambda-vpn "$bundle"
 codesign --verify --strict "$bundle"
 go build -o "$output/stealthbox-vpn" ./cmd/daemon
-if [[ -e "$output/Lambda VPN.app" ]]; then
-    echo 'Use a clean output directory. Lambda VPN.app already exists.' >&2
-    exit 1
-fi
 mv "$bundle" "$output/"
