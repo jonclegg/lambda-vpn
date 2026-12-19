@@ -112,7 +112,7 @@ final class Connection: ObservableObject {
         }
     }
 
-    private func clearCheck() {
+    func clearCheck() {
         check?.cancel()
         check = nil
         if checkResult != nil { checkResult = nil }
@@ -283,6 +283,13 @@ func menuFrame(anchor: CGRect, screen: CGRect, visible: CGRect, topInset: CGFloa
 }
 
 final class MenuPanel: NSPanel {
+    var onDismiss: (() -> Void)?
+
+    override func orderOut(_ sender: Any?) {
+        super.orderOut(sender)
+        onDismiss?()
+    }
+
     override var canBecomeKey: Bool { true }
     override func sendEvent(_ event: NSEvent) {
         if event.type == .keyDown && event.keyCode == 53 {
@@ -326,6 +333,7 @@ final class Menu: NSObject, NSApplicationDelegate {
         content.autoresizingMask = [.width, .height]
         background.addSubview(content)
         panel.contentView = background
+        panel.onDismiss = { [weak self] in self?.connection.clearCheck() }
         item.button?.sendAction(on: .leftMouseDown)
         item.button?.target = self
         item.button?.action = #selector(togglePanel)

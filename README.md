@@ -26,7 +26,8 @@ it connected. If you want it off now, use the switch.
 
 ## Check the connection
 
-When connected, the menu bar shows **VPN** and the active country’s flag.
+For the nine built-in locations, the menu bar shows **VPN** and the active flag.
+Custom regions show a checked shield beside **VPN**.
 Click **Check exit** to see which country Cloudflare reports for a fresh HTTPS
 request. An unexpected country can indicate a routing problem or a difference
 in how a site maps AWS addresses to countries. The check covers that request only.
