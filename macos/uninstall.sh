@@ -9,6 +9,10 @@ if [[ -L "$app" || ( -e "$app" && "$(plutil -extract CFBundleIdentifier raw "$ap
     echo "Refusing to replace or remove an unrelated app at $app" >&2
     exit 1
 fi
+if [[ -S /var/run/lambda-vpn-routes.sock ]]; then
+    echo "Disconnect Lambda VPN before changing the service." >&2
+    exit 1
+fi
 sudo -v
 if launchctl print "gui/$UID/com.jonclegg.lambda-vpn" >/dev/null 2>&1; then
     launchctl bootout "gui/$UID/com.jonclegg.lambda-vpn"

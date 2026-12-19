@@ -101,7 +101,7 @@ type tunnel struct {
 	routes     scopedRoutes
 }
 
-func Open() (io.ReadWriteCloser, error) {
+func Open(region string) (io.ReadWriteCloser, error) {
 	descriptor, err := syscall.Socket(C.AF_SYSTEM, syscall.SOCK_DGRAM, C.SYSPROTO_CONTROL)
 	if err != nil {
 		return nil, err
@@ -118,7 +118,7 @@ func Open() (io.ReadWriteCloser, error) {
 	}
 	name := C.GoString(&buffer[0])
 	device := &tunnel{file: os.NewFile(uintptr(descriptor), name)}
-	if err := device.configure(name); err != nil {
+	if err := startRouteOwner(device.file, region); err != nil {
 		return nil, errors.Join(err, device.Close())
 	}
 	return device, nil

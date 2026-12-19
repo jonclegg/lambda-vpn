@@ -8,10 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"golang.org/x/net/dns/dnsmessage"
 	"io"
 	"log"
 	"net"
+	"net/netip"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -24,6 +24,7 @@ import (
 	"github.com/jonclegg/lambda-vpn/internal/mac"
 	"github.com/jonclegg/lambda-vpn/internal/session"
 	"github.com/jonclegg/lambda-vpn/internal/stack"
+	"golang.org/x/net/dns/dnsmessage"
 )
 
 const socketPath = "/var/run/lambda-vpn.sock"
@@ -42,6 +43,9 @@ type status struct {
 	Providers map[string]string `json:"providers"`
 	Regions   map[string]string `json:"regions"`
 }
+
+var releaseFailed = errors.New("could not release VPN routes")
+
 type controller struct {
 	sync.Mutex
 	settings settings
@@ -101,12 +105,29 @@ func (s settings) sessionConfig(region string) session.Config {
 	}
 	return config
 }
+
+func (c *controller) finish(region string, canceled bool, err error) {
+	c.status.State = "off"
+	c.status.Region = ""
+	c.status.Message = ""
+	if errors.Is(err, releaseFailed) {
+		c.status.State = "blocked"
+		c.status.Region = region
+		c.status.Message = "Could not release VPN routes. Disconnect again to retry."
+	} else if !canceled && err != nil {
+		c.status.Message = err.Error()
+		if !errors.Is(err, session.Idle) {
+			c.status.State = "error"
+		}
+	}
+}
+
 func (c *controller) request(ctx context.Context, action, region string) status {
 	c.Lock()
 	defer c.Unlock()
 	switch action {
 	case "connect":
-		if _, ok := c.settings.Exits[region]; ok && c.stop == nil && ctx.Err() == nil {
+		if _, ok := c.settings.Exits[region]; ok && c.stop == nil && c.status.State != "blocked" && ctx.Err() == nil {
 			run, cancel := context.WithCancel(ctx)
 			c.stop = cancel
 			c.done = make(chan struct{})
@@ -117,15 +138,7 @@ func (c *controller) request(ctx context.Context, action, region string) status 
 				err := c.run(run, region)
 				c.Lock()
 				defer c.Unlock()
-				c.status.State = "off"
-				c.status.Region = ""
-				c.status.Message = ""
-				if run.Err() == nil && err != nil {
-					c.status.Message = err.Error()
-					if !errors.Is(err, session.Idle) {
-						c.status.State = "error"
-					}
-				}
+				c.finish(region, run.Err() != nil, err)
 				cancel()
 				c.stop = nil
 				close(c.done)
@@ -135,6 +148,13 @@ func (c *controller) request(ctx context.Context, action, region string) status 
 		if c.stop != nil {
 			c.stop()
 		} else {
+			if c.status.State == "blocked" {
+				if err := mac.ReleaseRoutes(); err != nil {
+					c.status.Message = "Could not release the previous VPN. " + err.Error()
+					return c.status
+				}
+			}
+			c.status.Region = ""
 			c.status.State = "off"
 			c.status.Message = ""
 		}
@@ -153,11 +173,23 @@ func (c *controller) run(ctx context.Context, region string) error {
 	}
 	ended := make(chan error, 1)
 	go func() { ended <- s.Run(ctx, func() { log.Print("new exit ready") }) }()
-	device, err := mac.Open()
+	device, err := mac.Open(region)
 	if err != nil {
 		cancel()
 		<-ended
 		return err
+	}
+	err = c.forward(ctx, cancel, s, device, ended, region)
+	if releaseError := mac.ReleaseRoutes(); releaseError != nil {
+		return errors.Join(releaseFailed, err, releaseError)
+	}
+	return err
+}
+func (c *controller) forward(ctx context.Context, cancel context.CancelFunc, s *session.Session, device io.ReadWriteCloser, ended <-chan error, region string) error {
+	var err error
+	var ping func(context.Context, netip.Addr, []byte) error
+	if c.settings.Exits[region].Provider == "Google Cloud" {
+		ping = s.Ping
 	}
 	packets := make(chan error, 1)
 	// Exercise the native system resolver with a unique name. Only accept a
@@ -179,7 +211,7 @@ func (c *controller) run(ctx context.Context, region string) error {
 				return &dnsProbe{remote, probe, signal}, nil
 			}
 			return remote, err
-		})
+		}, ping)
 	}()
 	check, stop := context.WithTimeout(ctx, 5*time.Second)
 	defer stop()
@@ -209,26 +241,30 @@ func (c *controller) run(ctx context.Context, region string) error {
 	c.Unlock()
 	select {
 	case err = <-packets:
+		if ctx.Err() == nil {
+			c.block("Packet processing stopped. Disconnect to restore normal routing.")
+			<-ctx.Done()
+		}
 		cancel()
 		<-ended
 	case err = <-ended:
 		if ctx.Err() == nil && !errors.Is(err, session.Idle) {
-			// Leave the device and its routes in place until the user explicitly disconnects.
-			c.Lock()
-			c.status.State = "blocked"
-			c.status.Message = "Tunnel lost. Disconnect to restore normal routing. " + err.Error()
-			c.Unlock()
-			select {
-			case <-ctx.Done():
-			case failure := <-packets:
-				return failure
-			}
+			c.block("Tunnel lost. Disconnect to restore normal routing.")
+			<-ctx.Done()
 		}
 		cancel()
 		<-packets
 	}
 	return err
 }
+
+func (c *controller) block(message string) {
+	c.Lock()
+	defer c.Unlock()
+	c.status.State = "blocked"
+	c.status.Message = message
+}
+
 func (c *controller) serve(ctx context.Context, conn net.Conn) {
 	defer conn.Close()
 	conn.SetDeadline(time.Now().Add(3 * time.Second))
@@ -238,6 +274,13 @@ func (c *controller) serve(ctx context.Context, conn net.Conn) {
 	}
 }
 func main() {
+	if len(os.Args) == 5 && os.Args[1] == "-hold-routes" {
+		if err := mac.HoldRoutes(os.Args[2], os.Args[3], os.Args[4]); err != nil {
+			fmt.Fprintln(os.Stdout, err)
+			os.Exit(1)
+		}
+		return
+	}
 	path := "/etc/lambda-vpn.json"
 	validate := len(os.Args) == 3 && os.Args[1] == "-validate"
 	if validate {
@@ -256,6 +299,14 @@ func main() {
 			log.Fatal("config UID must match installer user")
 		}
 		return
+	}
+	region, err := mac.RecoverRoutes()
+	if err != nil {
+		log.Fatal(err)
+	}
+	if region != "" {
+		c.status.Region = region
+		c.block("VPN service restarted. Disconnect to restore normal routing.")
 	}
 	net.DefaultResolver = &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
 		return (&net.Dialer{Control: mac.Protect}).DialContext(ctx, network+"4", "1.1.1.1:53")

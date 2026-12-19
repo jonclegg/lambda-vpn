@@ -2,7 +2,7 @@
 
 [Back to Lambda VPN](../README.md) · [Run the checks](setup.md#verify-the-installation)
 
-## Nine locations on home Wi-Fi
+## Nine AWS locations on home Wi-Fi
 
 On December 19, 2026 (UTC), all nine locations reported the expected country
 through Cloudflare. The Sweden check used the installed Mac VPN. The other
@@ -25,7 +25,25 @@ show that the requests worked. They cannot predict which region will be fastest.
 | United Kingdom | eu-west-2 | 0.80 s |
 | United States | us-east-1 | 0.47 s |
 
-## Handover and idle shutdown
+## Full-length handover in Stockholm
+
+On December 19, 2026, we ran both providers side by side from the Mac
+without changing system routes. Both reported Sweden. We opened an HTTPS
+connection just before each handover and confirmed the same connection
+still worked immediately afterward. We then opened a fresh connection
+after the original session’s maximum lifetime.
+
+| Provider | Replacement ready from start | Final request from connection | Timed example.com requests |
+| --- | ---: | ---: | ---: |
+| AWS Lambda | 13 min 4.6 s | 15 min 1.9 s | 20/20 passed |
+| Google Cloud Run | 55 min 3.5 s | 60 min 1.9 s | 60/60 passed |
+
+Requests roughly a minute apart worked throughout the waiting period.
+Neither run reproduced the earlier AWS stall. An existing connection has
+up to 65 seconds to finish on the old exit. It cannot move to a new exit
+and may still break after that grace period.
+
+## Short handover and idle shutdown
 
 All eight direct regional tests kept an existing HTTPS connection open when
 the new Lambda took over. Each test disconnected after 12 idle seconds.
@@ -51,8 +69,7 @@ Both IPv4 and IPv6 used the new virtual interface. The IPv6-only HTTPS probe
 failed as expected. Disconnecting restored Wi-Fi in both tests. After the second
 test, the temporary DNS resolver and routes were gone.
 
-**Still untested** are phone hotspots and a connection held through the full
-15-minute Lambda limit.
+We have not tested a phone hotspot.
 
 ## Menu and exit check on December 19, 2026
 
@@ -62,7 +79,7 @@ DNS query to that same address returned two addresses for example.com.
 The HTTPS request to example.com returned HTTP 200 in 0.88 seconds.
 Disconnecting restored the original Wi-Fi route.
 
-## Why ping times out
+## Why ping times out on AWS
 
 A temporary Stockholm Lambda using the same Arm64 runtime tested both Linux
 ICMP echo datagram sockets and raw ICMP sockets. The runtime denied both
@@ -95,7 +112,7 @@ fetch. That extra round trip affects the timings. These results compare the
 two implementations, not provider speeds in isolation.
 
 The Cloud Run container received a real ICMP echo reply from 8.8.8.8 in
-both sessions. This does not enable Mac ping. We tested a private WebSocket
+both sessions. That prototype did not forward Mac ping. We tested a private WebSocket
 connection with fixed destinations, without changing system routes, testing
 handover or adding a Google option to the app. Anonymous access returned 403.
 
@@ -158,3 +175,86 @@ With the Cloud Run socket restricted to that path, the system-wide test
 passed. Cloudflare reported Sweden, example.com returned HTTP 200 in 1.12 s,
 the IPv6 check failed to connect as intended, and disconnect restored the
 original IPv4 route. The daemon reported nine AWS exits and one Google exit.
+
+## Nine Google Cloud locations on home Wi-Fi
+
+On December 19, 2026, both rounds of direct tunnel checks passed in all
+nine regions. Each exit fetched three HTTPS pages, reported the expected
+country through Cloudflare and returned a real echo reply from 8.8.8.8.
+Each service rejected anonymous access with HTTP 403. Google refused to
+initialize more regions in the first project, so we used five regions in
+one project and four in another.
+
+These are the second round’s timings. All nine checks started in parallel.
+The HTML column measures one example.com request including DNS and TLS
+after connecting. These checks left the Mac’s system routes alone.
+
+| Country | Cloud Run region | Connect | HTML |
+| --- | --- | ---: | ---: |
+| Australia | australia-southeast1 | 2.23 s | 1.24 s |
+| Canada | northamerica-northeast1 | 2.06 s | 0.53 s |
+| France | europe-west9 | 2.16 s | 0.82 s |
+| Germany | europe-west3 | 2.14 s | 0.89 s |
+| Japan | asia-northeast1 | 2.16 s | 0.94 s |
+| Singapore | asia-southeast1 | 2.25 s | 1.39 s |
+| Sweden | europe-north2 | 2.24 s | 0.95 s |
+| United Kingdom | europe-west2 | 2.22 s | 0.90 s |
+| United States | us-east4 | 2.06 s | 0.37 s |
+
+To repeat one check, run
+`VPN_CHECK_COUNTRY=SE go run ./cmd/check --google europe-north2`.
+Change both the two-letter country code and region for other locations.
+
+## Installed Mac checks on December 19, 2026
+
+The installed service reported nine AWS exits and nine Google Cloud exits.
+All three system-wide checks returned the expected country, blocked the
+IPv6-only request and restored Wi-Fi after disconnecting.
+
+| Exit | example.com HTML | Mac ping to 8.8.8.8 |
+| --- | ---: | --- |
+| AWS Stockholm | 0.98 s | Unsupported |
+| Google Stockholm | 0.73 s | 3/3 replies, average 180 ms |
+| Google London | 0.71 s | 3/3 replies, average 347 ms |
+
+We killed the packet daemon during a Google Stockholm connection. The
+route checks observed both IPv4 and IPv6 on the same virtual interface
+until the restarted daemon reported blocked. Disconnect restored Wi-Fi and
+removed the route socket. This test covers a packet daemon crash while the
+separate route process stays alive.
+
+The menu passed 36 placement checks, provider switching and flag checks.
+Opening through the first display call took 13.3 ms on the first try and
+2.3 ms at the median. The About window took focus twice, including after
+closing and reopening it.
+
+## Reliability and crash checks
+
+The local tests simulate a closed AWS tunnel and a connection setup timeout.
+Both trigger replacement. A rejected destination does not. Only setup is
+retried, before the Mac sends application data. Open TCP connections cannot
+be replayed. This covers a failure mode consistent with the earlier stalls
+without establishing what caused them.
+
+The Google echo tests cover the ICMP socket on loopback, framing, matching
+payloads, checksums and timeouts. The Mac accepts ordinary IPv4 echo requests
+without fragmentation or IP options, up to 1,252 bytes of data. The reply TTL
+is local to the tunnel. AWS does not forward echo requests.
+
+To test the real handover timers, use a configured URL and signed-in account.
+These commands incur cloud charges. They leave the Mac routes alone.
+
+```sh
+VPN_FULL_TEST=1 go run ./cmd/check "$LAMBDA_URL"
+VPN_FULL_TEST=1 go run ./cmd/check --google europe-north2
+```
+
+The check sends occasional HTTPS requests, then holds a connection across
+the normal replacement and verifies a fresh request after the original
+15-minute or 60-minute lifetime.
+
+The local route-owner test uses a temporary socket and pipe. To test a
+real daemon crash, start with the VPN off and run
+`bash macos/check-crash.sh europe-north2` locally. This intentionally interrupts
+connectivity. It checks both routes during restart and disconnects afterward.
+If the test is interrupted, use the menu switch to disconnect.

@@ -2,8 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-if [[ $# != 3 || ! $1 =~ ^(setup|grant|deploy)$ || ! $2 =~ ^[a-z][a-z0-9-]{4,28}[a-z0-9]$ || ! $3 =~ ^[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+$ ]]; then
-    echo 'Usage: bash infra/google/deploy.sh setup|grant|deploy PROJECT_ID USER_EMAIL' >&2
+if [[ $# -lt 3 || ! $1 =~ ^(setup|grant|deploy|configure)$ || ! $2 =~ ^[a-z][a-z0-9-]{4,28}[a-z0-9]$ || ! $3 =~ ^[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+$ ]]; then
+    echo 'Usage: bash infra/google/deploy.sh setup|grant|deploy|configure PROJECT_ID USER_EMAIL [REGION ...]' >&2
     exit 2
 fi
 
@@ -35,6 +35,10 @@ if [[ $1 == setup || $1 == grant ]]; then
     exit
 fi
 
+if [[ $1 == configure ]]; then
+    exec python3 infra/google/regions.py "$1" "$project" "$member" "" "${@:4}"
+fi
+
 directory=$(mktemp -d)
 trap 'rm -rf "$directory"' EXIT
 export DOCKER_CONFIG="$directory"
@@ -42,11 +46,4 @@ registry="$region-docker.pkg.dev"
 printf '{"credHelpers":{"%s":"gcloud"}}\n' "$registry" > "$directory/config.json"
 command -v docker-credential-gcloud >/dev/null || { echo 'Install the gcloud credential helper.' >&2; exit 1; }
 image=$(bash infra/google/image.sh "$registry/$project/$service/exit")
-cloud run deploy "$service" --region="$region" --image="$image" \
-    --service-account="$account" --set-secrets="VPN_KEY=$secret:1" \
-    --execution-environment=gen2 --invoker-iam-check --no-allow-unauthenticated --no-use-http2 \
-    --timeout=3600s --min=0 --max=2 --cpu-throttling --cpu=1 --memory=512Mi
-cloud run services add-iam-policy-binding "$service" --region="$region" \
-    --member="$member" --role=roles/run.invoker
-number=$(cloud projects describe "$project" --format='value(projectNumber)')
-echo "https://$service-$number.$region.run.app"
+python3 infra/google/regions.py "$1" "$project" "$member" "$image" "${@:4}"

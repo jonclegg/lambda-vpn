@@ -54,6 +54,8 @@ def main(region, country):
         if "loc=" + country not in trace.splitlines():
             raise RuntimeError("Unexpected exit country")
         print("Exit country", country)
+        if status.get("providers", {}).get(region) == "Google Cloud":
+            subprocess.run(["/sbin/ping", "-n", "-c", "3", "-t", "8", "8.8.8.8"], check=True, timeout=12)
         subprocess.run(curl + ["-o", "/dev/null", "-w", "Example.com %{http_code} %{time_total}s\\n",
                                "https://example.com/"], check=True)
         result = subprocess.run(curl + ["-6", "-o", "/dev/null", "https://[2606:4700:4700::1111]/"])

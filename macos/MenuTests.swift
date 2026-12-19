@@ -130,7 +130,7 @@ struct MenuTests {
             if menu.connection.providers.count > 1 {
                 let top = menu.panel.frame.maxY
                 menu.connection.selectProvider("Google Cloud")
-                precondition(menu.panel.frame.height <= 263 && menu.panel.frame.maxY == top)
+                precondition(menu.panel.frame.height <= min(484, 228 + CGFloat(menu.connection.visibleRegions.count) * 35) && menu.panel.frame.maxY == top)
                 menu.connection.selectProvider("AWS")
                 precondition(menu.panel.frame.maxY == top)
             }

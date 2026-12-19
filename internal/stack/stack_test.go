@@ -70,10 +70,10 @@ func roundTrip(t *testing.T, network string, target netip.AddrPort) {
 			connection, server := net.Pipe()
 			go func() { defer server.Close(); io.Copy(server, server) }()
 			return connection, nil
-		})
+		}, nil)
 	}()
 	readDone, writeDone := make(chan error, 1), make(chan error, 1)
-	go func() { readDone <- readPackets(peer, link) }()
+	go func() { readDone <- readPackets(ctx, peer, link, nil) }()
 	go func() { writeDone <- writePackets(ctx, peer, link) }()
 	defer func() {
 		cancel()
@@ -120,7 +120,7 @@ func TestCancellationInterruptsRead(t *testing.T) {
 	device, peer := net.Pipe()
 	defer peer.Close()
 	done := make(chan error, 1)
-	go func() { done <- Run(ctx, device, nil) }()
+	go func() { done <- Run(ctx, device, nil, nil) }()
 	if _, err := peer.Write([]byte{0}); err != nil {
 		t.Fatal(err)
 	}

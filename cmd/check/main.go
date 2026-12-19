@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptrace"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -80,7 +81,22 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	duration := 90 * time.Second
+	full := os.Getenv("VPN_FULL_TEST") == "1"
+	country := os.Getenv("VPN_CHECK_COUNTRY")
+	if country != "" && (full || !regexp.MustCompile(`^[A-Z]{2}$`).MatchString(country)) {
+		return fmt.Errorf("use a two-letter VPN_CHECK_COUNTRY without VPN_FULL_TEST")
+	}
+	var lifetime time.Duration
+	if full {
+		config.Rotate, lifetime = 13*time.Minute, 15*time.Minute
+		if config.GoogleCLI != "" {
+			config.Rotate, lifetime = 55*time.Minute, 60*time.Minute
+		}
+		config.Idle, config.Drain = 15*time.Minute, 65*time.Second
+		duration = lifetime + 2*time.Minute
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), duration)
 	defer cancel()
 	start := time.Now()
 	s, err := session.Start(ctx, config)
@@ -88,6 +104,7 @@ func run() error {
 		return err
 	}
 	fmt.Println("connected", time.Since(start))
+	connected := time.Now()
 	rolled := make(chan struct{}, 1)
 	done := make(chan error, 1)
 	go func() { defer close(done); done <- s.Run(ctx, func() { rolled <- struct{}{} }) }()
@@ -144,10 +161,18 @@ func run() error {
 		body, err := io.ReadAll(response.Body)
 		fmt.Println(url, response.Status, len(body), time.Since(start))
 		if strings.HasSuffix(url, "/trace") {
+			found := false
 			for _, line := range strings.Split(string(body), "\n") {
 				if strings.HasPrefix(line, "loc=") {
 					fmt.Println("exit", line)
+					found = true
+					if country != "" && line != "loc="+country {
+						return fmt.Errorf("unexpected country")
+					}
 				}
+			}
+			if !found {
+				return fmt.Errorf("missing country")
 			}
 		}
 		if response.StatusCode != 200 {
@@ -158,6 +183,31 @@ func run() error {
 	for _, url := range []string{"https://checkip.amazonaws.com/", "https://example.com/", "https://www.cloudflare.com/cdn-cgi/trace"} {
 		if err := get(url); err != nil {
 			return err
+		}
+	}
+	if country != "" {
+		if config.GoogleCLI != "" {
+			if err := s.Ping(ctx, netip.MustParseAddr("8.8.8.8"), []byte{0, 1, 2, 3, 4, 5}); err != nil {
+				return err
+			}
+			fmt.Println("ICMP reply verified")
+		}
+		return nil
+	}
+	if full {
+		// Keep the exit active with sparse requests. Open the persistent connection
+		// just before handover to avoid measuring the website's idle timeout.
+		for time.Since(connected) < config.Rotate-20*time.Second {
+			select {
+			case <-done:
+				return fmt.Errorf("session ended early")
+			case <-rolled:
+				return fmt.Errorf("unexpected early replacement")
+			case <-time.After(min(time.Minute, config.Rotate-20*time.Second-time.Since(connected))):
+				if err := get("https://example.com/"); err != nil {
+					return err
+				}
+			}
 		}
 	}
 	for {
@@ -173,6 +223,18 @@ func run() error {
 			fmt.Println("existing HTTPS connection survived handover")
 			if err := get("https://example.com/"); err != nil {
 				return err
+			}
+			if full {
+				select {
+				case <-done:
+					return fmt.Errorf("session ended before original lifetime")
+				case <-time.After(time.Until(connected.Add(lifetime + time.Second))):
+				}
+				if err := get("https://example.com/"); err != nil {
+					return err
+				}
+				fmt.Println("verified beyond original lifetime", time.Since(connected))
+				return nil
 			}
 			err := <-done
 
