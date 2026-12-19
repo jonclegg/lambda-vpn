@@ -69,3 +69,61 @@ ICMP echo datagram sockets and raw ICMP sockets. The runtime denied both
 socket types before any echo request could leave for 8.8.8.8 or 1.1.1.1.
 A TCP connection to 8.8.8.8 on port 53 succeeded. The temporary function was
 removed. The VPN does not synthesize replies or route ping outside the tunnel.
+
+## Google Cloud Run in Stockholm
+
+On December 19, 2026, we opened two sessions per provider from the Mac.
+Each session fetched five HTTPS responses, waited 15 seconds and fetched five
+more over the same tunnel. The providers ran side by side. Cloudflare reported
+Sweden on every successful location check.
+
+| Check | Cloud Run | Lambda |
+| --- | --- | --- |
+| HTTPS before the pause | 10/10 | 10/10 |
+| HTTPS after the pause | 10/10 | 5/10 |
+| Median successful example.com HTML fetch | 366 ms (12 samples) | 915 ms (9 samples) |
+| 1 MB downloads | 1.54–4.75 s (4 completed) | 1.78–1.94 s (3 completed) |
+| Final UDP DNS query to 8.8.8.8 | 2/2 | 2/2 |
+
+Five requests timed out in the first Lambda session after the pause. Its
+final DNS check succeeded. The second session passed. We don't know why the
+first stalled. Two sessions cannot establish long-term reliability.
+
+The Mac verified TLS on every fetch. Cloud Run resolved names at the exit.
+The Lambda client sent a separate DNS query through the tunnel for each
+fetch. That extra round trip affects the timings. These results compare the
+two implementations, not provider speeds in isolation.
+
+The Cloud Run container received a real ICMP echo reply from 8.8.8.8 in
+both sessions. This does not enable Mac ping. We tested a private WebSocket
+connection with fixed destinations, without changing system routes, testing
+handover or adding a Google option to the app. Anonymous access returned 403.
+
+### Repeat the trial
+
+Build `./cmd/cloudtrial` for Linux amd64 with CGO disabled. Package the
+binary as the entrypoint of a scratch image running as UID 65532. Deploy
+temporarily in europe-north2 with Cloud Run authentication required, a
+dedicated service account without project roles, second-generation execution,
+1 vCPU, 512 MiB, zero minimum instances, one maximum and a 180-second timeout.
+The container uses PORT to select server mode. Keep the service private.
+The process relies on Cloud Run for authentication.
+
+With PORT unset, use a signed-in gcloud account with permission to invoke the
+service. Supply only your own trusted service URL. For AWS use the Stockholm
+Function URL and an AWS profile with invoke access.
+
+```sh
+go run ./cmd/cloudtrial "$CLOUD_RUN_URL"
+AWS_PROFILE=my-profile go run ./cmd/cloudtrial "$LAMBDA_URL"
+```
+
+Delete the test service, image repository and dedicated account afterward.
+We removed all three and restored the project's enabled APIs. The two short
+trials should cost less than a cent combined, excluding any unrelated usage.
+This is an estimate, not an invoice. An open [WebSocket](https://cloud.google.com/run/docs/triggering/websockets)
+keeps the instance active. At the [example request rates](https://cloud.google.com/run/pricing)
+of $0.000024 per vCPU-second and $0.0000025 per GiB-second, that is about
+$0.091 per connected hour before transfer and allowances. Check regional
+rates before deploying. The existing Stockholm Lambda estimate is $0.013
+per connected hour before transfer.

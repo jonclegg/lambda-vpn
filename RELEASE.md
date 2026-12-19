@@ -36,3 +36,9 @@ proxy role. Choose regions and profiles in the [setup guide](docs/setup.md).
 Regenerate old configs before installing the new daemon. Existing installations
 can stay as they are. No idle compute is scheduled. Active Stockholm sessions
 cost about $0.013/hour plus transfer, requests and any log storage.
+
+# 2026-12-19 · [PR #6](https://github.com/jonclegg/lambda-vpn/pull/6)
+
+Added a [Stockholm Cloud Run experiment](docs/tests.md#google-cloud-run-in-stockholm).
+The Mac app still uses AWS. No installation or operator action is required.
+The temporary trial should cost under $0.01. No Google service remains running.

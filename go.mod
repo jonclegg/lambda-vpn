@@ -5,6 +5,7 @@ go 1.27.5
 require (
 	github.com/aws/aws-lambda-go v1.55.1
 	github.com/aws/aws-sdk-go-v2 v1.51.1
+	github.com/hashicorp/yamux v0.1.2
 	github.com/pion/stun/v3 v3.1.7
 	github.com/quic-go/quic-go v0.66.0
 	golang.org/x/net v0.63.0
