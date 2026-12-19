@@ -13,12 +13,26 @@
   <a href="RELEASE.md">Release notes</a>
 </p>
 
+## First install
+
+With the [prerequisites](docs/setup.md#one-command-first-install) installed and
+your cloud account signed in, run `python3 setup.py` from this repository.
+Choose AWS, Google Cloud or both, then review the countries and estimated
+costs before deploying. For an existing installation, [update the Mac app
+and service](docs/setup.md#existing-installations) without redeploying exits.
+
 ## Connect
 
 1. Click the **VPN** shield in the menu bar.
 2. If you set up both providers, choose **AWS** or **Google Cloud**.
 3. Choose a country and turn on the switch.
 4. Wait for **Connected** and the country name. Sites see the exit’s public IP address.
+
+While disconnected, choose **Test latency** to compare locations for the
+selected provider. **Use fastest** selects the lowest time. Check the country
+before switching on. The test times DNS and a TCP connection to the service
+address. It sends no VPN request and measures neither download speed nor the
+full trip through the exit.
 
 Turn the switch off to disconnect or change providers or countries. The app remembers your
 last choice. If you quit the menu, reopen **Lambda VPN** from Applications.
@@ -101,8 +115,14 @@ to a new exit.
 ## What to know before relying on it
 
 - **Traffic coverage.** The VPN carries public IPv4 TCP and UDP traffic. It
-  blocks IPv6 on the tunnel. Local routes, other VPNs, some DNS queries and
-  apps tied to a specific network interface can bypass it.
+  blocks IPv6 on the tunnel. While connected, macOS packet filter rules block
+  direct TCP and UDP from ordinary apps, including DNS sent over Wi-Fi,
+  local network connections and traffic bound to other VPNs. Disconnect to
+  reach local devices.
+- **Exceptions.** Loopback and privileged IPv4 sockets remain available.
+  The service needs these sockets for setup DNS, exit connections and
+  renewal. Existing firewall states, custom rules and protocols other than
+  TCP, UDP and ping fall outside this protection.
 - **Connection loss.** If the menu says **Traffic blocked**, switch off to
   restore normal routing. A separate process holds the tunnel routes and DNS
   if the packet service crashes. The restarted service stays blocked until you

@@ -63,6 +63,9 @@ func TestProviders(t *testing.T) {
 		t.Fatal("wrong provider configuration")
 	}
 	status := c.request(t.Context(), "status", "")
+	if status.Hosts["eu-north-1"] != "abc.lambda-url.eu-north-1.on.aws" || status.Hosts["europe-north2"] != "vpn-123.europe-north2.run.app" {
+		t.Fatal("expected only validated host names for latency checks")
+	}
 	encoded, err := json.Marshal(status)
 	if err != nil || strings.Contains(string(encoded), key) || status.Providers["eu-north-1"] != "AWS" || status.Providers["europe-north2"] != "Google Cloud" {
 		t.Fatal("invalid provider status")
@@ -85,5 +88,18 @@ func TestDisconnectReportsRouteFailure(t *testing.T) {
 	c.finish("eu-north-1", true, context.Canceled)
 	if c.status.State != "off" || c.status.Region != "" || c.status.Message != "" {
 		t.Fatal("successful disconnect did not clear the warning", c.status)
+	}
+}
+
+func TestDisconnectFromBlocked(t *testing.T) {
+	run, stop := context.WithCancel(t.Context())
+	defer stop()
+	c := controller{stop: stop, status: status{State: "blocked"}}
+	if result := c.request(t.Context(), "disconnect", ""); result.State != "disconnecting" || run.Err() == nil {
+		t.Fatal("disconnect was not acknowledged", result)
+	}
+	c.finish("eu-north-1", true, releaseFailed)
+	if c.status.State != "blocked" {
+		t.Fatal("must allow retry after failed cleanup")
 	}
 }
