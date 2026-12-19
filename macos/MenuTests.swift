@@ -141,6 +141,21 @@ struct MenuTests {
             precondition(menu.panel.frame == original)
             menu.panel.cancelOperation(nil)
             precondition(!menu.panel.isVisible)
+            for _ in 0..<2 {
+                menu.togglePanel()
+                precondition(menu.panel.isVisible)
+                menu.showAbout()
+                let limit = ContinuousClock.now + .seconds(3)
+                while (app.keyWindow == nil || !app.isActive) && ContinuousClock.now < limit {
+                    try? await Task.sleep(for: .milliseconds(20))
+                }
+                guard let about = app.keyWindow, about !== menu.panel, about.isVisible,
+                      app.isActive, !menu.panel.isVisible else {
+                    fatalError("About window did not take focus")
+                }
+                about.close()
+            }
+            print("About opened in front, closed and reopened")
             app.terminate(nil)
         }
         app.run()

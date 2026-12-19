@@ -57,3 +57,7 @@ The Mac service and DNS registration now use the Lambda VPN name. Disconnect
 and run the [full installer](docs/setup.md#existing-installations) once with
 the current configuration. It replaces the old service and socket. The menu
 keeps your selected location. No cloud deployment or additional cost.
+
+About Lambda VPN now dismisses the menu and brings the About window forward.
+If you already installed the renamed service, run `bash macos/update-menu.sh`
+for this fix alone.

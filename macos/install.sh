@@ -55,13 +55,7 @@ sudo install -o root -g wheel -m 644 macos/com.jonclegg.lambda-vpn.daemon.plist 
 mkdir -p "$HOME/Library/LaunchAgents"
 install -m 644 macos/com.jonclegg.lambda-vpn.plist "$agent"
 sudo launchctl bootstrap system "$daemon"
-for _ in {1..50}; do
-    if [[ -S /var/run/lambda-vpn.sock ]]; then
-        break
-    fi
-    sleep 0.2
-done
-python3 -c 'from macos.check import wait_for; wait_for("off")'
-launchctl bootstrap "$domain" "$agent"
+python3 -c 'from macos.check import wait_for; wait_for("off", starting=True)'
 sudo rm -f /Library/LaunchDaemons/com.stealthbox.vpn.plist /usr/local/libexec/stealthbox-vpn \
     /etc/stealthbox-vpn.json /var/run/stealthbox-vpn.sock
+launchctl bootstrap "$domain" "$agent"

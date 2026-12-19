@@ -14,10 +14,16 @@ def control(action, region=""):
         return json.loads(connection.makefile().readline())
 
 
-def wait_for(state):
+def wait_for(state, *, starting=False):
     deadline = time.monotonic() + 45
     while time.monotonic() < deadline:
-        result = control("status")
+        try:
+            result = control("status")
+        except (FileNotFoundError, ConnectionRefusedError, PermissionError):
+            if not starting:
+                raise
+            time.sleep(0.25)
+            continue
         if result["state"] == state:
             return
         if result["state"] in ("blocked", "error"):
