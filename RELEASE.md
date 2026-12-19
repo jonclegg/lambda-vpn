@@ -15,3 +15,9 @@ The menu opens on mouse-down without animation and stays below the Mac's camera
 and menu bar. The locations scroll on shorter displays. Run `bash macos/update-menu.sh`
 to update just the app. The first update of a root-owned bundle needs administrator
 access. Subsequent updates use the logged-in user's permissions. No AWS cost change.
+
+# 2026-12-19 · [PR #3](https://github.com/jonclegg/lambda-vpn/pull/3)
+
+The README now explains how to connect, what traffic the VPN carries and what
+an hour of use costs. Setup instructions and measured results have separate
+guides. No installation or AWS changes are required. No additional cost.

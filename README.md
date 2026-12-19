@@ -1,146 +1,82 @@
-# Lambda VPN
+<p align="center">
+  <img src="docs/icon.png" width="100" height="100" alt="">
+</p>
 
-Lambda VPN is a macOS menu-bar app. It sends internet traffic through an on-demand
-AWS Lambda in the country you select. The app starts at login with the VPN off.
+<h1 align="center">Lambda VPN</h1>
 
-Click the shield marked **VPN**, select a country, then turn on the switch. The
-menu bar shows the country's flag when connected. Turn the switch off before
-changing countries. The app remembers your selection. Open Lambda VPN from
-Applications to bring back the menu if you quit.
+<p align="center">Choose a country in the Mac menu bar. Run an AWS Lambda there only while you’re connected.</p>
 
-## Locations and live tests
+<p align="center">
+  <a href="docs/setup.md">Install on a Mac</a> ·
+  <a href="docs/tests.md">See test results</a> ·
+  <a href="RELEASE.md">Release notes</a>
+</p>
 
-On 2026-12-19 all eight new exits reported the expected country through Cloudflare.
-Each passed a tunneled DNS and HTTPS test, kept an existing HTTPS connection open
-through an accelerated handover and disconnected after 12 seconds without traffic.
-The times below measure fetching the first example.com HTML response including
-DNS and TLS, without browser rendering. The new exits were tested directly through
-the tunnel. Sweden used the installed daemon with system routing enabled.
+## Connect
 
-| Country | AWS region | First request |
-| --- | --- | ---: |
-| Australia | ap-southeast-2 | 1.13 s |
-| Canada | ca-central-1 | 0.80 s |
-| France | eu-west-3 | 0.78 s |
-| Germany | eu-central-1 | 0.91 s |
-| Japan | ap-northeast-1 | 0.94 s |
-| Singapore | ap-southeast-1 | 1.24 s |
-| Sweden | eu-north-1 | 1.61 s |
-| United Kingdom | eu-west-2 | 0.80 s |
-| United States | us-east-1 | 0.47 s |
+1. Click the **VPN** shield in the menu bar.
+2. Choose a country and turn on the switch.
+3. Wait for **Connected** and the country’s flag. Sites you visit through the VPN now see an AWS address in that region.
 
+Turn the switch off to disconnect or change countries. The app remembers your
+last choice. If you quit the menu, reopen **Lambda VPN** from Applications.
+
+**The VPN turns off after 15 minutes without traffic.** Background apps can keep
+it connected. If you want it off now, use the switch.
+
+## Where can I connect?
+
+| Americas | Europe | Asia Pacific |
+| --- | --- | --- |
+| 🇨🇦 Canada | 🇫🇷 France | 🇦🇺 Australia |
+| 🇺🇸 United States | 🇩🇪 Germany | 🇯🇵 Japan |
+| | 🇸🇪 Sweden | 🇸🇬 Singapore |
+| | 🇬🇧 United Kingdom | |
+
+All nine locations [passed a country check](docs/tests.md). Some sites block
+AWS addresses or assign them a different location.
+
+## What does it cost?
+
+**An hour connected to Sweden with 1 GB of outbound traffic costs about 10¢**
+at the estimated rates below, before free allowances and small request charges.
+
+| Usage | Estimated cost in Stockholm |
+| --- | ---: |
+| VPN off | $0 in Lambda compute |
+| VPN on | $0.013 per hour |
+| Data leaving AWS | $0.09 per GB |
+
+Downloads leave AWS on their way to your Mac. Uploads leave AWS on their way
+to the site. Both count. Prices vary by region, and stored error logs can cost
+money even when the VPN is off.
 
 ## How it works
 
-The Swift menu controls a Go launchd daemon over a user-only Unix socket.
-The daemon exchanges UDP addresses and short-lived certificates over an IAM-signed
-Function URL. The Mac and Lambda authenticate each other with TLS 1.3 over QUIC.
-gVisor handles the Mac's IP packets. Each public IPv4 TCP or UDP flow gets a separate
-QUIC stream. The exit opens the destination socket. UDP messages keep their boundaries
-but use reliable delivery, so loss can delay later messages.
+Suppose you pick Japan. Your Mac starts a function in Tokyo and opens an
+encrypted connection directly to it. The function connects to websites on
+your behalf. Switching off ends the session and restores normal routing.
 
-### Routing and limits
+```text
+Your Mac  ── encrypted tunnel ──▶  Lambda in Tokyo  ──▶  Website
+```
 
-While connected, utun takes both halves of the default IPv4 and IPv6 address spaces.
-The exit rejects IPv6, private destinations and protocols other than TCP and UDP.
-The daemon asks macOS to use 1.1.1.1 through the VPN. Tunnel setup uses the physical
-interface for STUN, control DNS and Lambda HTTPS. Local network routes, more specific
-routes such as Tailscale, scoped DNS and apps bound to another interface can bypass
-these defaults. A daemon crash removes utun. This is not a system-wide kill switch.
-Do not rely on it to hide every connection.
+AWS limits each run to 15 minutes. After 13 minutes, the Mac starts a replacement.
+Once it connects, new traffic uses it. Existing connections get up to 65 more
+seconds on the old one. Your public IP can change, and long downloads or live
+connections may need to reconnect.
 
-If the QUIC session fails,
-the daemon keeps utun in place and shows Traffic blocked until you disconnect. After 15 minutes
-without forwarded payload the VPN switches off automatically. Background traffic can
-keep it on. QUIC keepalives do not reset the timer.
+## What to know before relying on it
 
-Every 13 minutes a second invocation starts. Once it connects, new flows use it.
-Existing flows get 65 seconds on the previous exit before it closes. Longer downloads
-and WebSockets may need to reconnect. The public IP can change.
+- **Traffic coverage.** The VPN carries public IPv4 TCP and UDP traffic. It
+  blocks IPv6 on the tunnel. Local routes, other VPNs, some DNS queries and
+  apps tied to a specific network interface can bypass it.
+- **Connection loss.** If the menu says **Traffic blocked**, switch off to
+  restore normal routing. If the background service crashes, macOS can resume
+  direct connections. There is no system-wide kill switch.
+- **Network requirements.** The Mac and Lambda need a direct UDP path. Networks
+  that block it can prevent the VPN from connecting.
 
-### Setup
-
-Use Apple Silicon macOS, Xcode command line tools, Go 1.27.5, Python 3 and Homebrew
-AWS CLI v2 at /opt/homebrew/bin/aws. The daemon runs the CLI as the configured user
-to load the jclegg profile at each connection and handover. No keys are saved in the
-VPN config. The profile needs lambda:InvokeFunctionUrl and lambda:InvokeFunction.
-Deployment reuses the existing stealthbox-tunnel-exit execution role and creates a
-separate stealthbox-mac-vpn function with IAM authentication in each chosen region.
-
-From the repository root, test without installing or changing routes with
-`bash deploy.sh test`. It creates and deletes a temporary exit. For a lasting install,
-run once per region with a new function name available in that region.
-
-    export AWS_REGION=eu-north-1
-    url=$(bash deploy.sh deploy)
-    config="$HOME/Library/Application Support/Lambda VPN/config.json"
-    mkdir -p "$(dirname "$config")"
-    python3 configure.py eu-north-1 Sweden "$url" > "$config"
-    bash macos/install.sh "$config"
-    python3 macos/check.py eu-north-1 SE
-
-To install with all nine existing exits, read their IAM-protected URLs and validate
-their streaming settings. This replaces the local list, preserving IdleMinutes.
-
-    python3 locations.py
-    bash macos/install.sh "$HOME/Library/Application Support/Lambda VPN/config.json"
-
-The app is locally signed and installed in Applications. The launchd daemon, socket,
-IAM role and deployed function names retain the original Stealthbox identifiers
-to use the existing infrastructure. The Dell proxy runs independently.
-
-For more countries repeat deployment with a different AWS_REGION. Pass additional
-region, country and URL triples to configure.py. Set IdleMinutes in the generated
-file to 1–1440. Rerun the installer to replace the config. The installer starts
-the daemon and menu with the VPN off. Remove both with `bash macos/uninstall.sh`.
-To remove an exit use `aws --profile jclegg --region eu-north-1 lambda delete-function
---function-name stealthbox-mac-vpn` for that region. Check its CloudWatch log group
-for retained errors. There is no schedule, provisioned concurrency or idle compute.
-
-### Mac measurements on home Wi-Fi (2026-12-19 UTC)
-
-A temporary Stockholm exit connected in 1.61 s. Nine of nine HTTPS requests
-succeeded using tunneled DNS, including a new connection after an accelerated
-handover. Seven example.com HTML downloads took 0.88–1.01 s each including DNS
-and TLS. These are HTTP timings without browser rendering. The second invocation
-was ready 29.2 s from launch with rotation set to 25 s. The test ended at 42.6 s
-after 12 s idle. The test called the tunnel directly without changing Mac routes.
-
-At 256 MB Arm the Stockholm estimate is $0.012 per active hour or about $0.013
-including overlap, plus requests and about $0.09 per GB out after allowances.
-Both uploads and downloads send data out of AWS. No invocation runs while off
-after shutdown. Stored error logs can incur storage charges. Rates are estimates,
-not billing measurements. Transfer rates vary by region. The phone hotspot and full 15-minute boundary remain untested.
-
-A second test confirmed Sweden through Cloudflare. An existing HTTPS connection
-served another request after the new exit took over at 30.32 s. A new example.com
-connection also succeeded in 0.85 s. The test switched off at 43.72 s.
-
-### Installed Mac tests on home Wi-Fi
-
-Both system-wide trials passed after adding interface-scoped routes to keep
-the Lambda connection on Wi-Fi. In each trial a unique native DNS query entered
-the tunnel, Cloudflare reported Sweden, and example.com returned HTTP 200.
-The HTML downloads took 1.11 s and 7.77 s. Two samples cannot establish typical
-performance. Both address families routed to the new utun. The IPv6-only HTTPS
-probe failed as intended because this exit supports IPv4 only.
-
-The system check takes a region and two-letter country code. It switches on
-the VPN briefly and disconnects in a finally block. Both runs restored Wi-Fi.
-After the second disconnect the temporary resolver and split routes were gone.
-If the daemon is killed abruptly, scoped physical routes can remain until the
-network resets. Normal disconnect removes only the routes this session added.
-
-## Updating just the menu
-
-Run `bash macos/update-menu.sh` from this checkout. This restarts the login app
-and leaves the VPN daemon and routes alone. The original installer created a
-root-owned app, so its first menu update needs administrator access. The new
-bundle belongs to the logged-in user. Future menu updates can run without sudo
-if that account can write to Applications.
-
-To check placement and time twenty opens on a Mac with the nine-location daemon
-running, use the following commands. The test reads status without connecting.
-
-    swiftc -O -swift-version 6 -parse-as-library macos/Menu.swift macos/MenuTests.swift -o /tmp/lambda-menu-tests
-    /tmp/lambda-menu-tests
+For installation, adding regions or changing the idle timer, see the
+[setup guide](docs/setup.md). This project uses a personal AWS account and
+requires its existing credentials and permissions.
