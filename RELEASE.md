@@ -95,3 +95,8 @@ is needed. Connected time keeps accruing at the usual rates while idle.
 The README now shows the Mac menu, compares AWS and Google Cloud, summarizes
 the direct Wi-Fi tests and explains how to troubleshoot connection problems.
 No installation, cloud changes or additional costs.
+
+# 2026-12-19 · [PR #13](https://github.com/jonclegg/lambda-vpn/pull/13)
+
+The README keeps heading dividers clear of the Mac menu screenshot.
+No installation, cloud changes or added cost.
