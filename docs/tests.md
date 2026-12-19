@@ -137,5 +137,16 @@ forwarding, cancellation and rejection of the metadata address. The daemon
 validated a temporary copy of nine AWS locations with Google Stockholm added.
 The Mac menu passed three runs of 20 opens, including provider switching,
 flag checks and resizing. The offline deployment test pushed the Linux
-image to a local registry. These checks do not verify the deployed service,
-system-wide Google routing or a live 55-minute handover.
+image to a local registry.
+
+Two live runs of `go run ./cmd/check --google europe-north2` connected in
+1.69 and 1.44 seconds. Both reported Sweden. All 12 timed example.com
+HTML requests succeeded with a median of 894 ms. The production client sends
+DNS through the tunnel, so the prototype's 366 ms figure does not describe
+the app. Anonymous access to the service returned HTTP 403.
+
+Both runs started a replacement after 25 seconds. The existing HTTPS
+connection survived each handover and both new requests succeeded. With a
+12-second test idle timer, the sessions ended 42.7 and 41.4 seconds after
+startup. These tests kept Mac routes unchanged. They exercise the renewal
+code without waiting the full 55 minutes.

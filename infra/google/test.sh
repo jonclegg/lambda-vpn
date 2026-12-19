@@ -39,6 +39,9 @@ printf '#!/bin/bash\nexit 1\n' > "$directory/docker-credential-gcloud"
 chmod 700 "$directory"/{crane,gcloud,docker-credential-gcloud}
 export PATH="$directory:$PATH" GOPROXY=off DOCKER_CONFIG="$directory"
 bash infra/google/deploy.sh setup test-project user@example.com
+bash infra/google/deploy.sh grant test-project user@example.com
+[[ $(grep -c '^secrets create ' "$directory/commands") == 1 ]]
+[[ $(grep -c '^secrets add-iam-policy-binding ' "$directory/commands") == 4 ]]
 url=$(bash infra/google/deploy.sh deploy test-project user@example.com)
 [[ $url == https://lambda-vpn-123456789.europe-north2.run.app ]]
 grep -q 'run deploy .*--set-secrets=VPN_KEY=lambda-vpn-key:1 .*--invoker-iam-check --no-allow-unauthenticated .*--timeout=3600s --min=0' "$directory/commands"

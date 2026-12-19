@@ -34,6 +34,10 @@ Run setup once. It enables the required APIs, creates the `lambda-vpn`
 repository and runtime service account, and sends 32 random bytes encoded
 as hex directly to Secret Manager. The runtime account and the named user
 can read this one secret. The runtime account gets no project-wide role.
+If setup creates the secret but the access grant fails because the service
+account is still propagating, wait a minute, then run
+`bash infra/google/deploy.sh grant "$project" "$vpn_user"`. This retries
+only the two grants and keeps the existing key.
 
 ## Deploy and check access
 
@@ -84,6 +88,16 @@ contain the key. Existing AWS locations stay in the config. Select the
 Google Cloud exit for Sweden, connect and use **Check exit** to verify the
 reported location. A successful connection does not guarantee that every
 website identifies the IP address as Swedish.
+
+## Check the tunnel without changing routes
+
+With the VPN off and your user config in place, run
+`go run ./cmd/check --google europe-north2`. It uses the same credentials
+and transport as the app, runs a short handover and checks idle disconnect.
+It uses billable cloud resources. For a system-wide check after installation,
+run `python3 macos/check.py europe-north2 SE` with the VPN off. This changes
+the routes briefly, requests disconnection and checks that the default route
+is back.
 
 ## Costs and limits
 

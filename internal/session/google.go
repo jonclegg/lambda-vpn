@@ -45,7 +45,9 @@ func (c Config) openGoogle(ctx context.Context) (*link, error) {
 	}
 	config.Header.Set("Authorization", "Bearer "+token)
 	config.Header.Set("X-VPN-Key", c.GoogleKey)
-	config.Dialer = &net.Dialer{Control: c.Control, Timeout: 12 * time.Second}
+	// Use macOS DNS at startup and the active tunnel DNS on renewal.
+	// The daemon's Lambda resolver requires direct UDP to a public DNS server.
+	config.Dialer = &net.Dialer{Control: c.Control, Timeout: 12 * time.Second, Resolver: &net.Resolver{}}
 	return connectGoogle(ctx, config)
 }
 
@@ -69,6 +71,6 @@ func connectGoogle(ctx context.Context, config *websocket.Config) (*link, error)
 		dial: func(ctx context.Context, network, address string, activity func()) (net.Conn, error) {
 			return flow.DialGoogle(ctx, streams, network, address, activity)
 		},
-		close: func() { socket.SetDeadline(time.Now()); streams.Close() },
+		close: func() { socket.SetWriteDeadline(time.Now().Add(time.Second)); streams.Close() },
 	}, nil
 }
