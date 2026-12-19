@@ -149,6 +149,7 @@ func (c *controller) request(ctx context.Context, action, region string) status 
 		}
 	case "disconnect":
 		if c.stop != nil {
+			c.status.State = "disconnecting"
 			c.stop()
 		} else {
 			if c.status.State == "blocked" {

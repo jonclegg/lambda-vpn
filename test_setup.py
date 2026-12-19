@@ -36,7 +36,7 @@ class SetupTests(unittest.TestCase):
 
     def test_both(self):
         self.answers.side_effect = ["both", "7 8", "client", "vpn-test", "deploy"]
-        self.output.side_effect = ["123456789012", "user@example.com", "True"]
+        self.output.side_effect = ["123456789012", "123456789012", "user@example.com", "user@example.com", "True"]
         setup.setup()
         self.assertEqual(os.environ["AWS_PROFILE"], "client")
         self.assertEqual(self.settings.read_text(), 'account_id = "123456789012"\nlocations = {\n'
@@ -55,7 +55,7 @@ class SetupTests(unittest.TestCase):
 
     def test_google_only_defaults_to_sweden(self):
         self.answers.side_effect = ["google", "", "vpn-test", "deploy"]
-        self.output.side_effect = ["user@example.com", "True"]
+        self.output.side_effect = ["user@example.com", "user@example.com", "True"]
         setup.setup()
         self.assertFalse(self.settings.is_file())
         self.assertEqual(len(self.run.call_args_list), 4)
@@ -66,9 +66,11 @@ class SetupTests(unittest.TestCase):
         for answers, replies in [
             (["aws", "1 1"], []),
             (["aws", "0"], []),
-            (["aws", "", "client", "cancel"], ["123456789012"]),
-            (["aws", "", "client"], ["unknown"]),
-            (["google", "all", "vpn-test"], ["user@example.com", "False"]),
+            (["aws", "", "client", "cancel"], ["123456789012", "123456789012"]),
+            (["aws", "", "client"], ["unknown", "unknown"]),
+            (["aws", "", "client"], ["123456789012", "111111111111"]),
+            (["google", "", "vpn-test"], ["user@example.com", "other@example.com"]),
+            (["google", "all", "vpn-test"], ["user@example.com", "user@example.com", "False"]),
         ]:
             with self.subTest(answers=answers):
                 self.answers.side_effect = answers

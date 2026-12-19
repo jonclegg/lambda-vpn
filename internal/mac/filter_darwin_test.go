@@ -38,6 +38,9 @@ func TestFilterLifecycle(t *testing.T) {
 					}
 					return "anchor \"com.apple/*\" all\n", nil
 				case "-E":
+					if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+						t.Fatal("published an incomplete reference")
+					}
 					held = true
 					return "pf enabled\nToken : 1234\n", nil
 				case "-a " + filterAnchor + " -f -":

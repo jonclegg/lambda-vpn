@@ -1,6 +1,7 @@
 """Interactive first install of Lambda VPN from a source checkout."""
 import os
 import platform
+import pwd
 import re
 import shutil
 import subprocess
@@ -31,11 +32,23 @@ def output(*command):
     return subprocess.check_output(command, text=True).strip()
 
 
+def verified_identity(tool, *arguments):
+    identity = output(tool, *arguments)
+    home = pwd.getpwuid(os.getuid()).pw_dir
+    environment = {"HOME": home, "PATH": "/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin"}
+    installed = subprocess.check_output(
+        [os.path.abspath(shutil.which(tool)), *arguments], env=environment, cwd=home, text=True,
+    ).strip()
+    if installed != identity:
+        sys.exit(f"{tool} uses a different identity outside your shell. Check your login settings before deploying.")
+    return identity
+
+
 def setup():
     config = Path.home() / "Library/Application Support/Lambda VPN/config.json"
     if any(path.exists() for path in (
         config, Path("/etc/lambda-vpn.json"), Path("/etc/stealthbox-vpn.json"),
-        Path("/Applications/Lambda VPN.app"), Path("/var/run/lambda-vpn-routes.sock"),
+        Path("/Applications/Lambda VPN.app"), Path("/var/run/lambda-vpn-routes.sock"), Path("/var/run/lambda-vpn.pf"),
     )):
         sys.exit("Existing VPN detected. Follow the update instructions in docs/setup.md.")
     provider = input("Choose aws, google or both ").strip().lower()
@@ -59,7 +72,7 @@ def setup():
         if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.@+=,:-]*", profile):
             sys.exit("Enter a valid AWS profile name.")
         os.environ["AWS_PROFILE"] = profile
-        account = output("aws", "--profile", profile, "sts", "get-caller-identity", "--query", "Account", "--output", "text")
+        account = verified_identity("aws", "--profile", profile, "sts", "get-caller-identity", "--query", "Account", "--output", "text")
         if not re.fullmatch("[0-9]{12}", account):
             sys.exit("Could not verify the AWS account.")
         print(f"AWS account {account} using {profile}. Terraform will create IAM roles and policies, Lambda exits and logs.")
@@ -68,7 +81,7 @@ def setup():
         project = input("New billing-enabled Google Cloud project ID for this VPN ").strip()
         if not re.fullmatch("[a-z][a-z0-9-]{4,28}[a-z0-9]", project):
             sys.exit("Enter a valid project ID.")
-        user = output("gcloud", "auth", "list", "--filter=status:ACTIVE", "--format=value(account)")
+        user = verified_identity("gcloud", "auth", "list", "--filter=status:ACTIVE", "--format=value(account)")
         if not re.fullmatch(r"[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+", user):
             sys.exit("Sign in to gcloud with the Google user who will run the VPN.")
         if output("gcloud", "billing", "projects", "describe", project, "--format=value(billingEnabled)") != "True":

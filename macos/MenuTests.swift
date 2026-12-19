@@ -197,7 +197,7 @@ struct MenuTests {
                 precondition(menu.panel.isVisible)
                 menu.showAbout()
                 let limit = ContinuousClock.now + .seconds(3)
-                while (app.keyWindow == nil || !app.isActive) && ContinuousClock.now < limit {
+                while (app.keyWindow?.isVisible != true || app.keyWindow === menu.panel || !app.isActive || menu.panel.isVisible) && ContinuousClock.now < limit {
                     try? await Task.sleep(for: .milliseconds(20))
                 }
                 guard let about = app.keyWindow, about !== menu.panel, about.isVisible,

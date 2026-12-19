@@ -215,7 +215,7 @@ final class Connection: ObservableObject {
     var ready: Bool { ["off", "error"].contains(status.state) && command == nil }
     var country: String { status.regions?[selection] ?? "Choose a location" }
     var heading: String {
-        if command == "disconnect" { return "Disconnecting…" }
+        if command == "disconnect" || status.state == "disconnecting" { return "Disconnecting…" }
         if command == "connect" { return "Connecting…" }
         switch status.state {
         case "on": return "Connected · " + country
@@ -295,7 +295,7 @@ final class Connection: ObservableObject {
             if action == "status" { polling = false }
             guard generation == ticket else { return }
             // The daemon acknowledges cancellation before utun closes.
-            let disconnecting = command == "disconnect" && ["on", "connecting", "blocked"].contains(result.state)
+            let disconnecting = result.state == "disconnecting"
             if command != nil && !disconnecting { command = nil }
             apply(result)
             if result.state == "connecting" || disconnecting {
@@ -521,7 +521,7 @@ final class Menu: NSObject, NSApplicationDelegate {
         let symbol = switch connection.command ?? connection.status.state {
         case "on": "checkmark.shield.fill"
         case "off": "shield"
-        case "loading", "connecting", "connect", "disconnect": "ellipsis.circle"
+        case "loading", "connecting", "connect", "disconnect", "disconnecting": "ellipsis.circle"
         default: "exclamationmark.shield.fill"
         }
         let button = item.button

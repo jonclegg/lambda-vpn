@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -60,23 +61,28 @@ func (filter packetFilter) install(name string) error {
 	if !regexp.MustCompile(`(?m)^anchor "com\.apple/\*" all\s*$`).MatchString(active) {
 		return errors.New("missing macOS packet filter anchor")
 	}
-	file, err := os.OpenFile(filter.reference, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	file, err := os.CreateTemp(filepath.Dir(filter.reference), ".lambda-vpn-pf-*")
 	if err != nil {
 		return err
 	}
+	defer os.Remove(file.Name())
 	output, err := filter.command("", "-E")
 	if err != nil {
-		return errors.Join(err, file.Close(), os.Remove(filter.reference))
+		return errors.Join(err, file.Close())
 	}
 	match := regexp.MustCompile(`(?m)^Token\s*:\s*([0-9]+)\s*$`).FindStringSubmatch(output)
 	if match == nil {
-		return errors.Join(errors.New("missing PF reference token"), file.Close(), os.Remove(filter.reference))
+		return errors.Join(errors.New("missing PF reference token"), file.Close())
 	}
 	token := match[1]
 	_, writeError := file.WriteString(token)
-	if err = errors.Join(writeError, file.Close()); err != nil {
+	if err = errors.Join(writeError, file.Close()); err == nil {
+		// Publish a complete reference without replacing a previous owner's token.
+		err = os.Link(file.Name(), filter.reference)
+	}
+	if err != nil {
 		_, releaseError := filter.command("", "-X", token)
-		return errors.Join(err, releaseError, os.Remove(filter.reference))
+		return errors.Join(err, releaseError)
 	}
 	if _, err = filter.command(rules, "-a", filterAnchor, "-f", "-"); err != nil {
 		return errors.Join(err, filter.remove())

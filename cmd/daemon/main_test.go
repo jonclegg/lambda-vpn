@@ -90,3 +90,16 @@ func TestDisconnectReportsRouteFailure(t *testing.T) {
 		t.Fatal("successful disconnect did not clear the warning", c.status)
 	}
 }
+
+func TestDisconnectFromBlocked(t *testing.T) {
+	run, stop := context.WithCancel(t.Context())
+	defer stop()
+	c := controller{stop: stop, status: status{State: "blocked"}}
+	if result := c.request(t.Context(), "disconnect", ""); result.State != "disconnecting" || run.Err() == nil {
+		t.Fatal("disconnect was not acknowledged", result)
+	}
+	c.finish("eu-north-1", true, releaseFailed)
+	if c.status.State != "blocked" {
+		t.Fatal("must allow retry after failed cleanup")
+	}
+}
