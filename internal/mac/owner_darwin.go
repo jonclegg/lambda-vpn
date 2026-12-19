@@ -130,8 +130,14 @@ func RecoverRoutes() (string, error) {
 
 func ReleaseRoutes() error {
 	result, err := routeRequest(routeSocket, '-')
+	if errors.Is(err, syscall.ECONNREFUSED) {
+		if err := os.Remove(routeSocket); err != nil {
+			return err
+		}
+		return systemFilter().remove()
+	}
 	if errors.Is(err, syscall.ENOENT) {
-		return nil
+		return systemFilter().remove()
 	}
 	if err != nil {
 		return err

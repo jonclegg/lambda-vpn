@@ -6,6 +6,15 @@ connects over an encrypted WebSocket. Google terminates TLS and checks the
 signed-in Google account. The exit checks a second key before accepting traffic.
 The URL is reachable over the internet. Anonymous invocation is disabled.
 
+## One-command first install
+
+For a new installation, prepare a billing-enabled project, install the tools
+below and sign in. From the repository root, run `python3 setup.py` and choose
+`google` or `both`. The [first-install guide](setup.md#one-command-first-install)
+explains the prompts. The command runs the Google setup, deployment, access
+checks, configuration and Mac installation. Skip the manual deployment steps
+below if it succeeds.
+
 ## Prepare the project
 
 Use a dedicated Google Cloud project with billing enabled. Check that nobody
@@ -18,6 +27,8 @@ VPN on the Mac for `vpn_user`.
 Use an Apple Silicon Mac with Go 1.27.5, Python 3, OpenSSL and the
 [Google Cloud CLI](https://cloud.google.com/sdk/docs/install) on PATH. Run
 the following commands from the repository root. Replace both example values.
+For one-command setup, stop after checking `docker-credential-gcloud` and run
+`python3 setup.py` instead of the final command.
 
 ```bash
 project=my-dedicated-project

@@ -11,6 +11,38 @@ Adding Google Cloud requires the [Google setup and full installer](google.md).
 For menu-only changes, see [Update the menu](#update-the-menu).
 For the original nine exits, use [Existing installations](#existing-installations).
 
+## One-command first install
+
+From a fresh checkout on a Mac without Lambda VPN, run this as your login user.
+
+```bash
+python3 setup.py
+```
+
+Choose `aws`, `google` or `both`, then choose countries by number. Press Return
+for Sweden or type `all` for all nine countries. Both providers use the same
+selection. You only need the tools for the providers you select.
+
+- AWS needs the tools listed above and a signed-in profile that can both deploy
+  and invoke the functions. The script verifies the account with AWS. Use the
+  manual steps below if you need a separate client role.
+- Google Cloud needs a new billing-enabled project and the
+  [Google tools](google.md#prepare-the-project), including crane on PATH.
+  The active Google user must be able to check billing and deploy services.
+  Setup gives that user VPN access. Sign in before starting.
+
+Check the identities, locations and costs before typing `deploy`. AWS also
+shows a Terraform plan for review and asks for approval. The script provisions
+the exits, saves the Mac config and runs the installer once. Approve the
+administrator prompt to install the service. The VPN starts off.
+
+Keep the AWS settings and state in this checkout. Canceling or encountering
+an error after deployment starts can leave billable cloud resources in place.
+Resume with the manual steps below or the [Google guide](google.md) from the
+last successful step. For example, if only installation failed, rerun the
+[installer](#existing-installations) with the saved config. Do not repeat
+initial Google setup or discard Terraform state to retry.
+
 ## 1. Choose your account and regions
 
 Use a named AWS profile with permission to provision Lambda functions and
@@ -169,3 +201,20 @@ restarted service reports **Blocked**. Switch off to restore the original
 routes, then reconnect. This protection depends on the route process staying
 alive.
 See [traffic limits](../README.md#what-to-know-before-relying-on-it).
+
+## Packet filter and leak test
+
+The route process installs outbound block rules under
+`com.apple/000.lambda-vpn` in the stock macOS packet filter (PF). It checks
+for the wildcard anchor before connecting. It acquires a PF reference and
+records its token in `/var/run/lambda-vpn.pf`. Disconnect removes only the
+VPN’s rules and releases its reference. It leaves existing states and other
+applications’ rules alone. Do not replace the system ruleset while connected.
+
+With the VPN off, run `python3 macos/check-leaks.py eu-north-1` as your
+login user. Use `europe-north2` for Google Stockholm. This starts a billable
+session. The test binds new TCP and UDP sockets to the original network
+interface and checks that HTTPS port 443 and a DNS query to 1.1.1.1 work
+before and after the session and fail while connected. It requires direct
+access to both ports before the test. If macOS reports traffic blocked,
+disconnect from the menu to retry cleanup.

@@ -1,4 +1,5 @@
 import AppKit
+import Network
 
 @main
 struct MenuTests {
@@ -50,6 +51,55 @@ struct MenuTests {
         print("Provider selection, filtering, persistence and live status passed")
     }
 
+    @MainActor static func testLatency() async throws {
+        precondition(Connection.fastestRegion(in: [:]) == nil)
+        precondition(Connection.fastestRegion(in: ["a": 120, "b": 40, "c": 61]) == "b")
+        precondition(Connection.fastestRegion(in: ["c": 40, "b": 40]) == "b")
+        let suite = "LambdaVPN-tests-" + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let connection = Connection(defaults: defaults)
+        let status = try JSONDecoder().decode(Status.self, from: Data("""
+        {"state":"off","regions":{"eu-north-1":"Sweden","eu-west-2":"United Kingdom","europe-north2":"Sweden"},
+         "providers":{"europe-north2":"Google Cloud"},
+         "hosts":{"eu-west-2":"127.0.0.1","europe-north2":"127.0.0.1"}}
+        """.utf8))
+        connection.apply(status)
+        precondition(connection.canMeasure && connection.latency == nil)
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        let listener = try NWListener(using: parameters)
+        listener.newConnectionHandler = { accepted in
+            accepted.start(queue: .main)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { accepted.cancel() }
+        }
+        listener.start(queue: .main)
+        defer { listener.cancel() }
+        let deadline = ContinuousClock.now + .seconds(6)
+        while (listener.port?.rawValue ?? 0) == 0 && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        guard let port = listener.port, port.rawValue > 0 else { fatalError("Loopback listener failed") }
+        connection.testLatency(port: port)
+        precondition(connection.measuring && connection.fastest == nil)
+        connection.selectProvider("Google Cloud")
+        precondition(!connection.measuring && connection.latency == nil)
+        connection.selectProvider("AWS")
+        connection.testLatency(port: port)
+        while connection.measuring && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        precondition(connection.latency?.count == 1 && connection.fastest == "eu-west-2")
+        precondition(connection.selection == "eu-north-1" && !connection.active)
+        connection.select(connection.fastest!)
+        precondition(connection.selection == "eu-west-2" && !connection.active)
+        connection.apply(Status(state: "on", region: "eu-west-2", message: nil, regions: status.regions,
+                                providers: status.providers, hosts: status.hosts))
+        connection.testLatency(port: port)
+        precondition(!connection.canMeasure && !connection.measuring && connection.latency == nil)
+        print("Loopback latency, explicit selection, cancellation and connected state passed")
+    }
+
     @MainActor static func main() throws {
         try testProviders()
         for screen in [CGRect(x: 0, y: 0, width: 1470, height: 956),
@@ -79,6 +129,7 @@ struct MenuTests {
         app.setActivationPolicy(.accessory)
         app.delegate = menu
         Task { @MainActor in
+            do { try await testLatency() } catch { fatalError("Latency test failed: \(error)") }
             let deadline = ContinuousClock.now + .seconds(5)
             while menu.connection.status.state == "loading" && ContinuousClock.now < deadline {
                 await Task.yield()
@@ -146,7 +197,7 @@ struct MenuTests {
                 precondition(menu.panel.isVisible)
                 menu.showAbout()
                 let limit = ContinuousClock.now + .seconds(3)
-                while (app.keyWindow == nil || !app.isActive) && ContinuousClock.now < limit {
+                while (app.keyWindow?.isVisible != true || app.keyWindow === menu.panel || !app.isActive || menu.panel.isVisible) && ContinuousClock.now < limit {
                     try? await Task.sleep(for: .milliseconds(20))
                 }
                 guard let about = app.keyWindow, about !== menu.panel, about.isVisible,

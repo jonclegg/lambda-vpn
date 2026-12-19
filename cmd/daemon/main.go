@@ -41,6 +41,7 @@ type status struct {
 	Message   string            `json:"message"`
 	Providers map[string]string `json:"providers"`
 	Regions   map[string]string `json:"regions"`
+	Hosts     map[string]string `json:"hosts"`
 }
 
 var releaseFailed = errors.New("could not release VPN routes")
@@ -63,6 +64,7 @@ func load(data []byte) (*controller, error) {
 	}
 	regions := map[string]string{}
 	providers := map[string]string{}
+	hosts := map[string]string{}
 	for region, e := range config.Exits {
 		if strings.TrimSpace(e.Country) == "" {
 			return nil, fmt.Errorf("missing country for %s", region)
@@ -85,8 +87,9 @@ func load(data []byte) (*controller, error) {
 			return nil, fmt.Errorf("unknown provider for %s", region)
 		}
 		regions[region] = e.Country
+		hosts[region] = strings.TrimSuffix(strings.TrimPrefix(e.URL, "https://"), "/")
 	}
-	return &controller{settings: config, status: status{State: "off", Regions: regions, Providers: providers}}, nil
+	return &controller{settings: config, status: status{State: "off", Regions: regions, Providers: providers, Hosts: hosts}}, nil
 }
 
 func (s settings) sessionConfig(region string) session.Config {
@@ -143,6 +146,7 @@ func (c *controller) request(ctx context.Context, action, region string) status 
 		}
 	case "disconnect":
 		if c.stop != nil {
+			c.status.State = "disconnecting"
 			c.stop()
 		} else {
 			if c.status.State == "blocked" {
@@ -174,6 +178,9 @@ func (c *controller) run(ctx context.Context, region string) error {
 	if err != nil {
 		cancel()
 		<-ended
+		if mac.FilterPending() {
+			return errors.Join(releaseFailed, err)
+		}
 		return err
 	}
 	err = c.forward(ctx, cancel, s, device, ended, region)
@@ -301,7 +308,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	if region != "" {
+	if region != "" || mac.FilterPending() {
 		c.status.Region = region
 		c.block("VPN service restarted. Disconnect to restore normal routing.")
 	}

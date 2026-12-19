@@ -259,3 +259,24 @@ real daemon crash, start with the VPN off and run
 `bash macos/check-crash.sh europe-north2` locally. This intentionally interrupts
 connectivity. It checks both routes during restart and disconnects afterward.
 If the test is interrupted, use the menu switch to disconnect.
+
+## Direct Wi-Fi bypass checks on December 19, 2026
+
+We installed the updated service on the Mac and tested Stockholm on both
+providers. The [leak check](../macos/check-leaks.py) bound fresh sockets to
+the Wi-Fi interface. Before each connection and after each disconnect, both
+a TCP connection to 1.1.1.1 on port 443 and a UDP DNS query to 1.1.1.1
+succeeded. While connected, both probes failed on both providers.
+
+Separate system-wide checks reported Sweden and blocked the IPv6-only
+request on both providers. The example.com HTML request took 0.90 seconds
+on Google Cloud and 1.11 seconds on AWS. Google returned all three Mac
+pings. Disconnect restored Wi-Fi and left the VPN filter anchor empty.
+The system packet filter was already enabled and had the same number of
+enable references before and after the tests.
+
+These checks cover new connections from a normal user on this Mac. They
+do not establish protection for privileged traffic or existing firewall
+states. The latency test reached all 18 configured hosts without starting
+a session. We tested the first-install workflow with simulated cloud commands
+and validated the Terraform configuration without deploying new resources.
