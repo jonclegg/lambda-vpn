@@ -27,7 +27,10 @@ struct MenuTests {
         app.setActivationPolicy(.accessory)
         app.delegate = menu
         Task { @MainActor in
-            try! await Task.sleep(for: .milliseconds(500))
+            let deadline = ContinuousClock.now + .seconds(5)
+            while menu.connection.status.state == "loading" && ContinuousClock.now < deadline {
+                await Task.yield()
+            }
             precondition(menu.connection.status.regions?.count == 9)
             var times = [Double]()
             for _ in 0..<20 {
@@ -41,6 +44,14 @@ struct MenuTests {
                 precondition(!menu.panel.isVisible)
             }
             print("Open through displayIfNeeded (ms), first", times[0], "median", times.sorted()[10], "max", times.max()!)
+            menu.togglePanel()
+            let original = menu.panel.frame
+            menu.connection.status = Status(state: "error", region: nil,
+                message: String(repeating: "Connection failed. ", count: 50), regions: menu.connection.status.regions)
+            menu.panel.contentView?.layoutSubtreeIfNeeded()
+            precondition(menu.panel.frame == original)
+            menu.panel.cancelOperation(nil)
+            precondition(!menu.panel.isVisible)
             app.terminate(nil)
         }
         app.run()

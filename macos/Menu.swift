@@ -87,11 +87,14 @@ final class Connection: ObservableObject {
     func select(_ region: String) {
         guard selection != region else { return }
         selection = region
+        refreshIcon?()
         UserDefaults.standard.set(region, forKey: "region")
     }
 
     func update(_ action: String = "status") {
-        if command != nil || (polling && action == "status") { return }
+        if action == "status" {
+            if polling || command == "connect" { return }
+        } else if command != nil { return }
         generation += 1
         let ticket = generation
         if action == "status" { polling = true } else { command = action }
@@ -106,7 +109,9 @@ final class Connection: ObservableObject {
             }.value
             if action == "status" { polling = false }
             guard generation == ticket else { return }
-            if command != nil { command = nil }
+            // The daemon acknowledges cancellation before utun closes.
+            let disconnecting = command == "disconnect" && ["on", "connecting", "blocked"].contains(result.state)
+            if command != nil && !disconnecting { command = nil }
             if let region = result.region, !region.isEmpty, region != selection {
                 select(region)
             } else if let regions = result.regions, regions[selection] == nil,
@@ -117,7 +122,7 @@ final class Connection: ObservableObject {
                 status = result
                 refreshIcon?()
             }
-            if result.state == "connecting" || (action == "disconnect" && active) {
+            if result.state == "connecting" || disconnecting {
                 try? await Task.sleep(for: .milliseconds(100))
                 if generation == ticket { update() }
             }
@@ -213,6 +218,14 @@ func menuFrame(anchor: CGRect, screen: CGRect, visible: CGRect, topInset: CGFloa
 
 final class MenuPanel: NSPanel {
     override var canBecomeKey: Bool { true }
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown && event.keyCode == 53 {
+            orderOut(nil)
+            return
+        }
+        super.sendEvent(event)
+    }
+
     override func cancelOperation(_ sender: Any?) { orderOut(nil) }
     override func resignKey() {
         super.resignKey()
