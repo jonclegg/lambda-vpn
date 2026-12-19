@@ -21,3 +21,10 @@ access. Subsequent updates use the logged-in user's permissions. No AWS cost cha
 The README now explains how to connect, what traffic the VPN carries and what
 an hour of use costs. Setup instructions and measured results have separate
 guides. No installation or AWS changes are required. No additional cost.
+
+# 2026-12-19 · [PR #4](https://github.com/jonclegg/lambda-vpn/pull/4)
+
+The menu bar now keeps VPN beside the active flag. The panel names the connected
+country and offers Check exit. Each click makes one HTTPS request to Cloudflare
+using the current connection. Standard data rates apply. Run
+`bash macos/update-menu.sh` to update the app without restarting the daemon.

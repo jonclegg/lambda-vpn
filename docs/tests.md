@@ -53,3 +53,11 @@ test, the temporary DNS resolver and routes were gone.
 
 **Still untested** are phone hotspots and a connection held through the full
 15-minute Lambda limit.
+
+## Menu and exit check on December 19, 2026
+
+On a live Stockholm connection, the menu code showed VPN 🇸🇪 and the HTTPS
+check reported Sweden. Both ICMP probes to 8.8.8.8 timed out, while a UDP
+DNS query to that same address returned two addresses for example.com.
+The HTTPS request to example.com returned HTTP 200 in 0.88 seconds.
+Disconnecting restored the original Wi-Fi route.

@@ -16,13 +16,24 @@
 
 1. Click the **VPN** shield in the menu bar.
 2. Choose a country and turn on the switch.
-3. Wait for **Connected**. Sites you visit through the VPN now see an AWS address in that region.
+3. Wait for **Connected** and the country name. Sites you visit through the VPN now see an AWS address in that region.
 
 Turn the switch off to disconnect or change countries. The app remembers your
 last choice. If you quit the menu, reopen **Lambda VPN** from Applications.
 
 **The VPN turns off after 15 minutes without traffic.** Background apps can keep
 it connected. If you want it off now, use the switch.
+
+## Check the connection
+
+When connected, the menu bar shows **VPN** and the active country’s flag.
+Click **Check exit** to see which country Cloudflare reports for a fresh HTTPS
+request. An unexpected country can indicate a routing problem or a difference
+in how a site maps AWS addresses to countries. The check covers that request only.
+
+The tunnel carries TCP and UDP. The `ping` command uses a different protocol
+called ICMP, so it times out even when websites and DNS work. To test Google’s
+DNS server from Terminal, use `dig @8.8.8.8 example.com +short`.
 
 ## Where can I connect?
 
@@ -33,8 +44,7 @@ it connected. If you want it off now, use the switch.
 | | 🇸🇪 Sweden | 🇸🇬 Singapore |
 | | 🇬🇧 United Kingdom | |
 
-The menu bar shows the country’s flag when connected to any of these nine
-locations. All nine [passed a country check](docs/tests.md). Some sites block
+All nine locations [passed a country check](docs/tests.md). Some sites block
 AWS addresses or assign them a different location.
 
 ## What does it cost?

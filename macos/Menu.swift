@@ -43,23 +43,80 @@ func request(_ action: String, region: String) throws -> Status {
     return try JSONDecoder().decode(Status.self, from: response)
 }
 
+private struct Location {
+    let code: String
+    let city: String
+    var flag: String {
+        String(String.UnicodeScalarView(code.unicodeScalars.map { UnicodeScalar(0x1F1E6 + $0.value - 65)! }))
+    }
+}
+
 private let locations = [
-    "eu-north-1": ("🇸🇪", "Stockholm"),
-    "eu-west-2": ("🇬🇧", "London"),
-    "eu-west-3": ("🇫🇷", "Paris"),
-    "eu-central-1": ("🇩🇪", "Frankfurt"),
-    "ca-central-1": ("🇨🇦", "Central Canada"),
-    "us-east-1": ("🇺🇸", "Northern Virginia"),
-    "ap-northeast-1": ("🇯🇵", "Tokyo"),
-    "ap-southeast-1": ("🇸🇬", "Singapore"),
-    "ap-southeast-2": ("🇦🇺", "Sydney")
+    "eu-north-1": Location(code: "SE", city: "Stockholm"),
+    "eu-west-2": Location(code: "GB", city: "London"),
+    "eu-west-3": Location(code: "FR", city: "Paris"),
+    "eu-central-1": Location(code: "DE", city: "Frankfurt"),
+    "ca-central-1": Location(code: "CA", city: "Central Canada"),
+    "us-east-1": Location(code: "US", city: "Northern Virginia"),
+    "ap-northeast-1": Location(code: "JP", city: "Tokyo"),
+    "ap-southeast-1": Location(code: "SG", city: "Singapore"),
+    "ap-southeast-2": Location(code: "AU", city: "Sydney")
 ]
 
 @MainActor
 final class Connection: ObservableObject {
     @Published var status = Status(state: "loading", region: nil, message: nil, regions: nil)
     @Published var selection = UserDefaults.standard.string(forKey: "region") ?? "eu-north-1"
-    @Published var command: String?
+    @Published var command: String? {
+        didSet { refreshIcon?() }
+    }
+    @Published private(set) var checkResult: String?
+    private var check: Task<Void, Never>?
+    var connected: Bool { status.state == "on" && command == nil }
+    var flag: String? { connected ? status.region.flatMap { locations[$0]?.flag } : nil }
+
+    static func describeExit(_ trace: String, region: String) -> String {
+        guard let line = trace.split(whereSeparator: \.isNewline).first(where: { $0.hasPrefix("loc=") }),
+              line.count == 6 else { return "Couldn’t verify the exit country." }
+        let code = String(line.dropFirst(4))
+        guard code.utf8.count == 2, code.utf8.allSatisfy({ (65...90).contains($0) }) else {
+            return "Couldn’t verify the exit country."
+        }
+        let country = Locale.current.localizedString(forRegionCode: code) ?? code
+        if let expected = locations[region], expected.code != code {
+            return "Unexpected exit · " + country
+        }
+        return "HTTPS exit · " + country
+    }
+
+    func checkExit() {
+        guard connected, let region = status.region else { return }
+        check?.cancel()
+        checkResult = "Checking exit…"
+        check = Task {
+            let session = URLSession(configuration: .ephemeral)
+            defer { session.invalidateAndCancel() }
+            let url = URL(string: "https://www.cloudflare.com/cdn-cgi/trace")!
+            let result: String
+            do {
+                let (data, response) = try await session.data(for: URLRequest(url: url, timeoutInterval: 10))
+                guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+                    throw URLError(.badServerResponse)
+                }
+                result = Self.describeExit(String(decoding: data, as: UTF8.self), region: region)
+            } catch {
+                result = "HTTPS check failed"
+            }
+            guard !Task.isCancelled, connected, status.region == region else { return }
+            checkResult = result
+        }
+    }
+
+    private func clearCheck() {
+        check?.cancel()
+        check = nil
+        if checkResult != nil { checkResult = nil }
+    }
     var refreshIcon: (() -> Void)?
     private var polling = false
     private var generation = 0
@@ -74,7 +131,7 @@ final class Connection: ObservableObject {
         if command == "disconnect" { return "Disconnecting…" }
         if command == "connect" { return "Connecting…" }
         switch status.state {
-        case "on": return "Connected"
+        case "on": return "Connected · " + country
         case "off": return "VPN off"
         case "connecting": return "Connecting…"
         case "blocked": return "Traffic blocked"
@@ -97,7 +154,7 @@ final class Connection: ObservableObject {
         } else if command != nil { return }
         generation += 1
         let ticket = generation
-        if action == "status" { polling = true } else { command = action }
+        if action == "status" { polling = true } else { clearCheck(); command = action }
         let region = selection
         Task {
             let result = await Task.detached {
@@ -119,6 +176,7 @@ final class Connection: ObservableObject {
                 select(first)
             }
             if result != status {
+                if result.state != "on" || status.region != result.region { clearCheck() }
                 status = result
                 refreshIcon?()
             }
@@ -138,10 +196,10 @@ struct LocationRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Text(locations[region]?.0 ?? "🌐").font(.system(size: 19))
+            Text(locations[region]?.flag ?? "🌐").font(.system(size: 19))
             Text(country).fontWeight(selected ? .semibold : .regular)
             Spacer()
-            if let city = locations[region]?.1, city != country {
+            if let city = locations[region]?.city, city != country {
                 Text(city).font(.caption).foregroundStyle(.secondary)
             }
             Image(systemName: "checkmark").fontWeight(.semibold)
@@ -162,7 +220,7 @@ struct Panel: View {
             HStack(spacing: 10) {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 40, height: 40)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Lambda VPN").font(.headline)
+                    Text(connection.flag.map { "Lambda VPN  " + $0 } ?? "Lambda VPN").font(.headline)
                     Text(connection.heading).font(.callout)
                         .foregroundStyle(connection.status.state == "on" ? Color.green : Color.secondary)
                 }
@@ -181,8 +239,16 @@ struct Panel: View {
                     .lineLimit(3).help(message).textSelection(.enabled)
             }
             Divider()
-            Text(connection.active ? "Disconnect to change location" : "Location")
-                .font(.subheadline.weight(.medium)).foregroundStyle(.secondary).padding(.leading, 9)
+            HStack {
+                Text(connection.checkResult ?? (connection.active ? "Disconnect to change location" : "Location"))
+                    .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                Spacer()
+                if connection.connected {
+                    Button("Check exit") { connection.checkExit() }
+                        .buttonStyle(.link).font(.callout)
+                        .help("Check the country Cloudflare sees for this HTTPS request")
+                }
+            }.padding(.horizontal, 9)
             ScrollView {
                 VStack(spacing: 1) {
                     ForEach((connection.status.regions ?? [:]).sorted(by: { $0.value < $1.value }), id: \.key) { region, country in
@@ -275,17 +341,25 @@ final class Menu: NSObject, NSApplicationDelegate {
 
     func render() {
         if !panel.isVisible { panel.contentView?.layoutSubtreeIfNeeded() }
-        let symbol = switch connection.status.state {
+        let symbol = switch connection.command ?? connection.status.state {
         case "on": "checkmark.shield.fill"
         case "off": "shield"
-        case "loading", "connecting": "ellipsis.circle"
+        case "loading", "connecting", "connect", "disconnect": "ellipsis.circle"
         default: "exclamationmark.shield.fill"
         }
         let button = item.button
-        button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Lambda VPN")
-        button?.imagePosition = .imageLeading
-        button?.title = connection.status.state == "on" ? " " + (locations[connection.selection]?.0 ?? "VPN") : " VPN"
-        button?.toolTip = "Lambda VPN · " + connection.heading + " · " + connection.country
+        if let flag = connection.flag {
+            button?.image = nil
+            button?.imagePosition = .noImage
+            button?.title = "VPN " + flag
+        } else {
+            button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Lambda VPN")
+            button?.imagePosition = .imageLeading
+            button?.title = " VPN"
+        }
+        let description = "Lambda VPN · " + connection.heading + (connection.connected ? "" : " · " + connection.country)
+        button?.toolTip = description
+        button?.setAccessibilityLabel(description)
     }
 
     @objc func screenChanged() { panel.orderOut(nil) }

@@ -32,6 +32,30 @@ struct MenuTests {
                 await Task.yield()
             }
             precondition(menu.connection.status.regions?.count == 9)
+            let actual = menu.connection.status
+            let flags = ["eu-north-1": "🇸🇪", "eu-west-2": "🇬🇧", "eu-west-3": "🇫🇷",
+                         "eu-central-1": "🇩🇪", "ca-central-1": "🇨🇦", "us-east-1": "🇺🇸",
+                         "ap-northeast-1": "🇯🇵", "ap-southeast-1": "🇸🇬", "ap-southeast-2": "🇦🇺"]
+            for (region, flag) in flags {
+                menu.connection.status = Status(state: "on", region: region, message: nil, regions: actual.regions)
+                menu.render()
+                precondition(menu.item.button?.title == "VPN " + flag)
+                precondition(menu.item.button?.image == nil)
+            }
+            menu.connection.command = "disconnect"
+            precondition(menu.connection.flag == nil)
+            menu.connection.command = nil
+            for state in ["off", "connecting", "error", "blocked", "unavailable"] {
+                menu.connection.status = Status(state: state, region: "eu-north-1", message: nil, regions: actual.regions)
+                menu.render()
+                precondition(menu.connection.flag == nil && menu.item.button?.title == " VPN")
+            }
+            precondition(Connection.describeExit("ip=ignored\nloc=SE\n", region: "eu-north-1").hasPrefix("HTTPS exit"))
+            precondition(Connection.describeExit("loc=US", region: "eu-north-1").hasPrefix("Unexpected"))
+            precondition(Connection.describeExit("loc=?", region: "eu-north-1").hasPrefix("Couldn’t"))
+            menu.connection.status = actual
+            menu.render()
+            print("Nine flags, inactive states and exit checks passed")
             var times = [Double]()
             for _ in 0..<20 {
                 let start = ProcessInfo.processInfo.systemUptime
