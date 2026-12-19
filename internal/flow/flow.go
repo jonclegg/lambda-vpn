@@ -32,7 +32,6 @@ func (s quicStream) RemoteAddr() net.Addr { return s.connection.RemoteAddr() }
 type channel struct {
 	net.Conn
 	datagram bool
-	activity func()
 	writer   sync.Mutex
 }
 
@@ -50,25 +49,18 @@ func (c *channel) Close() error {
 	return c.CloseWrite()
 }
 func (c *channel) Read(b []byte) (int, error) {
-	var n int
-	var err error
-	if c.datagram {
-		var header [2]byte
-		if _, err = io.ReadFull(c.Conn, header[:]); err != nil {
-			return 0, err
-		}
-		size := int(binary.BigEndian.Uint16(header[:]))
-		if size > len(b) {
-			return 0, io.ErrShortBuffer
-		}
-		n, err = io.ReadFull(c.Conn, b[:size])
-	} else {
-		n, err = c.Conn.Read(b)
+	if !c.datagram {
+		return c.Conn.Read(b)
 	}
-	if n > 0 {
-		c.activity()
+	var header [2]byte
+	if _, err := io.ReadFull(c.Conn, header[:]); err != nil {
+		return 0, err
 	}
-	return n, err
+	size := int(binary.BigEndian.Uint16(header[:]))
+	if size > len(b) {
+		return 0, io.ErrShortBuffer
+	}
+	return io.ReadFull(c.Conn, b[:size])
 }
 func (c *channel) Write(b []byte) (int, error) {
 	c.writer.Lock()
@@ -81,15 +73,11 @@ func (c *channel) Write(b []byte) (int, error) {
 			return 0, err
 		}
 	}
-	n, err := c.Conn.Write(b)
-	if n > 0 {
-		c.activity()
-	}
-	return n, err
+	return c.Conn.Write(b)
 }
 
-func Dial(ctx context.Context, connection *quic.Conn, network, address string, activity func()) (net.Conn, error) {
-	return dial(ctx, network, address, activity, func(ctx context.Context) (net.Conn, error) {
+func Dial(ctx context.Context, connection *quic.Conn, network, address string) (net.Conn, error) {
+	return dial(ctx, network, address, func(ctx context.Context) (net.Conn, error) {
 		stream, err := connection.OpenStreamSync(ctx)
 		if err != nil {
 			return nil, err
@@ -98,8 +86,8 @@ func Dial(ctx context.Context, connection *quic.Conn, network, address string, a
 	})
 }
 
-func DialGoogle(ctx context.Context, streams *yamux.Session, network, address string, activity func()) (net.Conn, error) {
-	return dial(ctx, network, address, activity, func(ctx context.Context) (net.Conn, error) {
+func DialGoogle(ctx context.Context, streams *yamux.Session, network, address string) (net.Conn, error) {
+	return dial(ctx, network, address, func(ctx context.Context) (net.Conn, error) {
 		return openGoogle(ctx, streams)
 	})
 }
@@ -129,7 +117,7 @@ func openGoogle(ctx context.Context, streams *yamux.Session) (net.Conn, error) {
 	}
 }
 
-func dial(ctx context.Context, network, address string, activity func(), open func(context.Context) (net.Conn, error)) (net.Conn, error) {
+func dial(ctx context.Context, network, address string, open func(context.Context) (net.Conn, error)) (net.Conn, error) {
 	target, err := netip.ParseAddrPort(address)
 	if err != nil || !Public(target.Addr()) || target.Port() == 0 || network != "tcp" && network != "udp" {
 		return nil, errors.New("unsupported destination")
@@ -143,7 +131,7 @@ func dial(ctx context.Context, network, address string, activity func(), open fu
 	if err != nil {
 		return nil, err
 	}
-	c := &channel{Conn: stream, datagram: network == "udp", activity: activity}
+	c := &channel{Conn: stream, datagram: network == "udp"}
 	deadline, _ := ctx.Deadline()
 	stream.SetDeadline(deadline)
 	stop := context.AfterFunc(ctx, func() { stream.SetDeadline(time.Now()) })
@@ -213,7 +201,7 @@ func serve(ctx context.Context, accept func(context.Context) (net.Conn, error)) 
 }
 
 func forward(ctx context.Context, stream net.Conn, connect func(context.Context, string, string) (net.Conn, error)) {
-	c := &channel{Conn: stream, activity: func() {}}
+	c := &channel{Conn: stream}
 	defer c.Close()
 	interrupt := context.AfterFunc(ctx, func() { c.Close() })
 	defer interrupt()

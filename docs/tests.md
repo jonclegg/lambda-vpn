@@ -43,12 +43,13 @@ Neither run reproduced the earlier AWS stall. An existing connection has
 up to 65 seconds to finish on the old exit. It cannot move to a new exit
 and may still break after that grace period.
 
-## Short handover and idle shutdown
+## Short handover tests
 
 All eight direct regional tests kept an existing HTTPS connection open when
 the new Lambda took over. Each test disconnected after 12 idle seconds.
-We shortened both timers for testing. Normal use starts the next Lambda after
-13 minutes and disconnects after 15 idle minutes by default.
+Those tests used the former inactivity timer. The current check sends another
+HTTPS request after 15 idle seconds. Normal use replaces the Lambda every
+13 minutes even without traffic.
 
 In a separate Stockholm test, the tunnel connected in 1.61 seconds. All nine
 HTTPS requests succeeded. Seven example.com fetches took 0.88–1.01 seconds.

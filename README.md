@@ -23,8 +23,8 @@
 Turn the switch off to disconnect or change providers or countries. The app remembers your
 last choice. If you quit the menu, reopen **Lambda VPN** from Applications.
 
-**The VPN turns off after 15 minutes without traffic.** Background apps can keep
-it connected. If you want it off now, use the switch.
+**The VPN stays connected even without traffic.** Connected time can cost money
+while the VPN is idle. Use the switch to disconnect.
 
 ## Check the connection
 
@@ -111,6 +111,6 @@ to a new exit.
 - **Network requirements.** The Mac and Lambda need a direct UDP path. Networks
   that block it may still allow Google Cloud over HTTPS.
 
-For installation, adding regions or changing the idle timer, see the
+For installation or adding regions, see the
 [setup guide](docs/setup.md). The repository includes [Terraform infrastructure](infra/main.tf)
 for deploying one or more locations in your own AWS account.

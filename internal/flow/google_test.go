@@ -78,7 +78,7 @@ func TestGoogleForward(t *testing.T) {
 					return (&net.Dialer{}).DialContext(ctx, protocol, destination)
 				})
 			}()
-			conn, err := DialGoogle(ctx, client, network, "1.1.1.1:53", func() {})
+			conn, err := DialGoogle(ctx, client, network, "1.1.1.1:53")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -115,7 +115,7 @@ func TestGoogleForward(t *testing.T) {
 
 func TestGoogleRejectsBeforeStreamOpen(t *testing.T) {
 	for _, address := range []string{"127.0.0.1:443", "169.254.169.254:80", "10.0.0.1:53", "1.1.1.1:0", "metadata.google.internal:80"} {
-		if _, err := DialGoogle(t.Context(), nil, "tcp", address, func() {}); err == nil {
+		if _, err := DialGoogle(t.Context(), nil, "tcp", address); err == nil {
 			t.Fatal("accepted", address)
 		}
 	}

@@ -71,3 +71,9 @@ configure the desired regions using [the setup guide](docs/google.md).
 No AWS redeployment is required. Compute rates are unchanged. Replacement
 sessions can briefly overlap. The two full checks together should cost
 under $0.20 before allowances at the example rates, plus data transfer.
+
+# 2026-12-19 · [PR #10](https://github.com/jonclegg/lambda-vpn/pull/10)
+
+Lambda VPN stays connected without traffic on AWS and Google Cloud. Disconnect
+and reinstall the Mac service. Existing configs work unchanged. No cloud update
+is needed. Connected time keeps accruing at the usual rates while idle.

@@ -23,7 +23,6 @@ func TestConfig(t *testing.T) {
 	}
 	for _, bad := range []string{
 		strings.Replace(valid, "501", "0", 1),
-		strings.Replace(valid, "15", "0", 1),
 		strings.Replace(valid, "on.aws", "on.aws.example", 1),
 		strings.Replace(valid, "eu-north-1", "us-east-1", 1),
 		strings.Replace(valid, `"AWSProfile":"default",`, "", 1),
@@ -43,7 +42,7 @@ func TestConfig(t *testing.T) {
 
 func TestProviders(t *testing.T) {
 	const key = "12345678901234567890123456789012"
-	google := `{"UID":501,"GoogleCLI":"/opt/homebrew/bin/gcloud","IdleMinutes":15,"Exits":{"europe-north2":{"Provider":"Google Cloud","Country":"Sweden","URL":"https://vpn-123.europe-north2.run.app","GoogleKey":"` + key + `"}}}`
+	google := `{"UID":501,"GoogleCLI":"/opt/homebrew/bin/gcloud","Exits":{"europe-north2":{"Provider":"Google Cloud","Country":"Sweden","URL":"https://vpn-123.europe-north2.run.app","GoogleKey":"` + key + `"}}}`
 	for _, bad := range []string{strings.Replace(google, key, "short", 1), strings.Replace(google, "Google Cloud", "Other", 1), strings.Replace(google, "run.app", "run.app.example", 1), strings.Replace(google, "north2", "north1", 1), strings.Replace(google, "/opt/homebrew/bin/", "", 1)} {
 		if _, err := load([]byte(bad)); err == nil {
 			t.Fatal("accepted invalid Google settings")

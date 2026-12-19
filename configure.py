@@ -9,15 +9,13 @@ import tempfile
 from pathlib import Path
 
 
-def make_config(exits, idle_minutes=15):
+def make_config(exits):
     profile = os.environ.get("AWS_PROFILE")
     executable = shutil.which("aws")
     if not profile or not executable:
         raise SystemExit("Set AWS_PROFILE and install AWS CLI v2 on PATH.")
     if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.@+=,:-]*", profile):
         raise ValueError("Invalid AWS profile name")
-    if not isinstance(idle_minutes, int) or not 1 <= idle_minutes <= 1440:
-        raise ValueError("IdleMinutes must be between 1 and 1440")
     if not exits:
         raise ValueError("No exits configured")
     for region, exit_info in exits.items():
@@ -26,7 +24,7 @@ def make_config(exits, idle_minutes=15):
         if not re.fullmatch(r"https://[a-z0-9]+\.lambda-url\." + region + r"\.on\.aws/", exit_info["URL"]):
             raise ValueError(f"Invalid function URL for {region}")
     return {"UID": os.getuid(), "AWSProfile": profile, "AWSCLI": os.path.abspath(executable),
-            "IdleMinutes": idle_minutes, "Exits": exits}
+            "Exits": exits}
 
 
 def save(exits, *, google=False):
@@ -34,9 +32,6 @@ def save(exits, *, google=False):
 
     path = Path.home() / "Library/Application Support/Lambda VPN/config.json"
     previous = json.loads(path.read_text()) if path.exists() else {}
-    idle = previous.get("IdleMinutes", 15)
-    if not isinstance(idle, int) or not 1 <= idle <= 1440:
-        raise ValueError("IdleMinutes must be between 1 and 1440")
     saved = previous.get("Exits", {})
     google_exits = {region: value for region, value in saved.items() if value.get("Provider") == "Google Cloud"}
     if google:
@@ -45,13 +40,13 @@ def save(exits, *, google=False):
         if aws:
             if previous.get("AWSProfile") and previous.get("AWSCLI"):
                 config = {"AWSProfile": previous["AWSProfile"], "AWSCLI": previous["AWSCLI"],
-                          "Exits": aws, "IdleMinutes": idle, "UID": os.getuid()}
+                          "Exits": aws, "UID": os.getuid()}
             else:
-                config = make_config(aws, idle)
+                config = make_config(aws)
         else:
-            config = {"UID": os.getuid(), "IdleMinutes": idle, "Exits": {}}
+            config = {"UID": os.getuid(), "Exits": {}}
     else:
-        config = make_config(exits, idle)
+        config = make_config(exits)
     if google_exits:
         executable = shutil.which("gcloud") if google else previous.get("GoogleCLI")
         if not executable:

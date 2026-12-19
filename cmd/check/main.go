@@ -32,7 +32,7 @@ func main() {
 	}
 }
 func checkConfig() (session.Config, error) {
-	config := session.Config{UID: os.Getuid(), Rotate: 25 * time.Second, Drain: 12 * time.Second, Idle: 12 * time.Second}
+	config := session.Config{UID: os.Getuid(), Rotate: 25 * time.Second, Drain: 12 * time.Second}
 	if len(os.Args) == 3 && os.Args[1] == "--google" {
 		home, err := os.UserHomeDir()
 		if err != nil {
@@ -93,7 +93,7 @@ func run() error {
 		if config.GoogleCLI != "" {
 			config.Rotate, lifetime = 55*time.Minute, 60*time.Minute
 		}
-		config.Idle, config.Drain = 15*time.Minute, 65*time.Second
+		config.Drain = 65 * time.Second
 		duration = lifetime + 2*time.Minute
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), duration)
@@ -236,13 +236,12 @@ func run() error {
 				fmt.Println("verified beyond original lifetime", time.Since(connected))
 				return nil
 			}
-			err := <-done
-
-			if err != session.Idle {
-				return err
+			select {
+			case err := <-done:
+				return fmt.Errorf("session ended while idle: %w", err)
+			case <-time.After(15 * time.Second):
+				return get("https://example.com/")
 			}
-			fmt.Println("idle disconnect", time.Since(start))
-			return nil
 		case err := <-done:
 
 			return err

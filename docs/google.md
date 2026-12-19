@@ -117,7 +117,7 @@ website identifies the IP address as belonging to the selected country.
 
 With the VPN off and your user config in place, run
 `go run ./cmd/check --google europe-north2`. It uses the same credentials
-and transport as the app, runs a short handover and checks idle disconnect.
+and transport as the app, runs a short handover and checks HTTPS after 15 seconds without traffic.
 It uses billable cloud resources. For a system-wide check after installation,
 run `python3 macos/check.py europe-north2 SE` with the VPN off. This changes
 the routes briefly, requests disconnection and checks that the default route

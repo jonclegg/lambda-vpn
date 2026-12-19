@@ -92,7 +92,7 @@ func run(ctx context.Context, endpoint string) error {
 			return err
 		}
 		start = time.Now()
-		vpn, err := session.Start(ctx, session.Config{UID: os.Getuid(), AWSProfile: os.Getenv("AWS_PROFILE"), AWSCLI: cli, Region: "eu-north-1", URL: endpoint, Rotate: 13 * time.Minute, Drain: time.Minute, Idle: time.Minute})
+		vpn, err := session.Start(ctx, session.Config{UID: os.Getuid(), AWSProfile: os.Getenv("AWS_PROFILE"), AWSCLI: cli, Region: "eu-north-1", URL: endpoint, Rotate: 13 * time.Minute, Drain: time.Minute})
 		if err != nil {
 			return err
 		}

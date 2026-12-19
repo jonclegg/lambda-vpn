@@ -76,7 +76,7 @@ func TestGoogleClient(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer transport.close()
-	connection, err := transport.dial(ctx, "tcp", "1.1.1.1:80", func() {})
+	connection, err := transport.dial(ctx, "tcp", "1.1.1.1:80")
 	if err != nil {
 		t.Fatal(err)
 	}

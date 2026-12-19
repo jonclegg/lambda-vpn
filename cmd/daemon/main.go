@@ -33,7 +33,6 @@ type exit struct{ Country, URL, Provider, GoogleKey string }
 type settings struct {
 	UID                           int
 	AWSProfile, AWSCLI, GoogleCLI string
-	IdleMinutes                   int
 	Exits                         map[string]exit
 }
 type status struct {
@@ -59,8 +58,8 @@ func load(data []byte) (*controller, error) {
 	if err := json.Unmarshal(data, &config); err != nil {
 		return nil, err
 	}
-	if config.UID < 1 || config.IdleMinutes < 1 || config.IdleMinutes > 1440 || len(config.Exits) == 0 {
-		return nil, errors.New("provide a user UID, 1–1440 idle minutes and at least one exit")
+	if config.UID < 1 || len(config.Exits) == 0 {
+		return nil, errors.New("provide a user UID and at least one exit")
 	}
 	regions := map[string]string{}
 	providers := map[string]string{}
@@ -93,7 +92,7 @@ func load(data []byte) (*controller, error) {
 func (s settings) sessionConfig(region string) session.Config {
 	exit := s.Exits[region]
 	config := session.Config{UID: s.UID, URL: exit.URL, Region: region, Control: mac.Protect,
-		Drain: 65 * time.Second, Idle: time.Duration(s.IdleMinutes) * time.Minute}
+		Drain: 65 * time.Second}
 	if exit.Provider == "Google Cloud" {
 		config.GoogleCLI = s.GoogleCLI
 		config.GoogleKey = exit.GoogleKey
@@ -116,9 +115,7 @@ func (c *controller) finish(region string, canceled bool, err error) {
 		c.status.Message = "Could not release VPN routes. Disconnect again to retry."
 	} else if !canceled && err != nil {
 		c.status.Message = err.Error()
-		if !errors.Is(err, session.Idle) {
-			c.status.State = "error"
-		}
+		c.status.State = "error"
 	}
 }
 
@@ -248,7 +245,7 @@ func (c *controller) forward(ctx context.Context, cancel context.CancelFunc, s *
 		cancel()
 		<-ended
 	case err = <-ended:
-		if ctx.Err() == nil && !errors.Is(err, session.Idle) {
+		if ctx.Err() == nil {
 			c.block("Tunnel lost. Disconnect to restore normal routing.")
 			<-ctx.Done()
 		}
