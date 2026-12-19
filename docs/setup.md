@@ -47,7 +47,9 @@ and permissions to pass that role and manage Lambda functions, concurrency and U
 
 To test a network before installing, run the following command. It creates a
 temporary Stockholm exit, exercises the tunnel and removes the test function.
-It incurs AWS charges and leaves the Mac’s routes alone.
+It incurs AWS charges and leaves the Mac’s routes alone. Cleanup also needs
+`logs:DescribeLogGroups` and `logs:DeleteLogGroup`. Without those permissions,
+the test can pass and still leave a log group behind.
 
 ```bash
 AWS_REGION=eu-north-1 bash deploy.sh test

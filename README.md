@@ -4,7 +4,7 @@
 
 <h1 align="center">Lambda VPN</h1>
 
-<p align="center">Choose a country in the Mac menu bar. Run an AWS Lambda there only while you’re connected.</p>
+<p align="center">Browse from another country using your own AWS account. Pick a location in the Mac menu bar and connect when you need it.</p>
 
 <p align="center">
   <a href="docs/setup.md">Install on a Mac</a> ·
@@ -16,7 +16,7 @@
 
 1. Click the **VPN** shield in the menu bar.
 2. Choose a country and turn on the switch.
-3. Wait for **Connected** and the country’s flag. Sites you visit through the VPN now see an AWS address in that region.
+3. Wait for **Connected**. Sites you visit through the VPN now see an AWS address in that region.
 
 Turn the switch off to disconnect or change countries. The app remembers your
 last choice. If you quit the menu, reopen **Lambda VPN** from Applications.
@@ -33,7 +33,8 @@ it connected. If you want it off now, use the switch.
 | | 🇸🇪 Sweden | 🇸🇬 Singapore |
 | | 🇬🇧 United Kingdom | |
 
-All nine locations [passed a country check](docs/tests.md). Some sites block
+The menu bar shows the country’s flag when connected to any of these nine
+locations. All nine [passed a country check](docs/tests.md). Some sites block
 AWS addresses or assign them a different location.
 
 ## What does it cost?
@@ -53,7 +54,7 @@ money even when the VPN is off.
 
 ## How it works
 
-Suppose you pick Japan. Your Mac starts a function in Tokyo and opens an
+Suppose you pick Japan. Your Mac starts an AWS Lambda function in Tokyo and opens an
 encrypted connection directly to it. The function connects to websites on
 your behalf. Switching off ends the session and restores normal routing.
 
