@@ -67,3 +67,10 @@ func TestProviders(t *testing.T) {
 		t.Fatal("invalid provider status")
 	}
 }
+
+func TestRestartBlocksNewConnection(t *testing.T) {
+	c := controller{settings: settings{Exits: map[string]exit{"eu-north-1": {}}}, status: status{State: "blocked", Region: "eu-north-1"}}
+	if state := c.request(t.Context(), "connect", "eu-north-1"); state.State != "blocked" || c.stop != nil {
+		t.Fatal("new connection replaced crash guard")
+	}
+}

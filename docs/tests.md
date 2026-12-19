@@ -158,3 +158,34 @@ With the Cloud Run socket restricted to that path, the system-wide test
 passed. Cloudflare reported Sweden, example.com returned HTTP 200 in 1.12 s,
 the IPv6 check failed to connect as intended, and disconnect restored the
 original IPv4 route. The daemon reported nine AWS exits and one Google exit.
+
+## Reliability and crash checks
+
+The local tests simulate a closed AWS tunnel and a connection setup timeout.
+Both trigger replacement. A rejected destination does not. Only setup is
+retried, before the Mac sends application data. Open TCP connections cannot
+be replayed. This covers a failure mode consistent with the earlier stalls
+without establishing what caused them.
+
+The Google echo tests cover the ICMP socket on loopback, framing, matching
+payloads, checksums and timeouts. The Mac accepts ordinary IPv4 echo requests
+without fragmentation or IP options, up to 1,252 bytes of data. The reply TTL
+is local to the tunnel. AWS does not forward echo requests.
+
+To test the real handover timers, use a configured URL and signed-in account.
+These commands incur cloud charges. They leave the Mac routes alone.
+
+```sh
+VPN_FULL_TEST=1 go run ./cmd/check "$LAMBDA_URL"
+VPN_FULL_TEST=1 go run ./cmd/check --google europe-north2
+```
+
+The check sends occasional HTTPS requests, then holds a connection across
+the normal replacement and verifies a fresh request after the original
+15-minute or 60-minute lifetime.
+
+The local route-owner test uses a temporary socket and pipe. To test a
+real daemon crash, start with the VPN off and run
+`bash macos/check-crash.sh europe-north2` locally. This intentionally interrupts
+connectivity. It checks both routes during restart and disconnects afterward.
+If the test is interrupted, use the menu switch to disconnect.

@@ -11,6 +11,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/exec"
 	"os/user"
@@ -37,9 +38,11 @@ type Config struct {
 	Rotate, Drain, Idle  time.Duration
 }
 type link struct {
-	dial  func(context.Context, string, string, func()) (net.Conn, error)
-	done  <-chan struct{}
-	close func()
+	replaced chan struct{}
+	ping     func(context.Context, netip.Addr, []byte) error
+	dial     func(context.Context, string, string, func()) (net.Conn, error)
+	done     <-chan struct{}
+	close    func()
 }
 
 var profileName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.@+=,:-]*$`)
@@ -172,25 +175,56 @@ func (c Config) open(ctx context.Context) (*link, error) {
 }
 
 type Session struct {
-	config Config
-	active atomic.Pointer[link]
-	last   atomic.Int64
+	config  Config
+	refresh chan *link
+	active  atomic.Pointer[link]
+	last    atomic.Int64
 }
 
 func (s *Session) touch() { s.last.Store(time.Now().UnixNano()) }
 func (s *Session) Dial(ctx context.Context, network, address string) (net.Conn, error) {
-	link := s.active.Load()
-	if link == nil {
+	current := s.active.Load()
+	if current == nil {
 		return nil, net.ErrClosed
 	}
-	return link.dial(ctx, network, address, s.touch)
+	connection, err := current.dial(ctx, network, address, s.touch)
+	if err == nil || ctx.Err() != nil || s.config.GoogleCLI != "" {
+		return connection, err
+	}
+	// Retry only setup, before any user bytes have been sent. The exit answers
+	// ordinary destination failures explicitly. A missing reply can mean a stale path.
+	select {
+	case <-current.done:
+	default:
+		var timeout net.Error
+		if !errors.As(err, &timeout) || !timeout.Timeout() {
+			return nil, err
+		}
+	}
+	select {
+	case s.refresh <- current:
+	default:
+	}
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-current.replaced:
+		next := s.active.Load()
+		if next == nil {
+			return nil, err
+		}
+		return next.dial(ctx, network, address, s.touch)
+	case <-time.After(8 * time.Second):
+		return nil, err
+	}
 }
 func Start(ctx context.Context, c Config) (*Session, error) {
 	first, err := c.open(ctx)
 	if err != nil {
 		return nil, err
 	}
-	s := &Session{config: c}
+	first.replaced = make(chan struct{})
+	s := &Session{config: c, refresh: make(chan *link, 1)}
 	s.active.Store(first)
 	s.touch()
 	return s, nil
@@ -199,8 +233,13 @@ func Start(ctx context.Context, c Config) (*Session, error) {
 var Idle = errors.New("disconnected after inactivity")
 
 func (s *Session) Run(ctx context.Context, rolled func()) error {
+	return s.run(ctx, rolled, s.config.open)
+}
+
+func (s *Session) run(ctx context.Context, rolled func(), open func(context.Context) (*link, error)) error {
 	current := s.active.Load()
-	defer func() { s.active.Store(nil); current.close() }()
+	defer func() { s.active.Store(nil); close(current.replaced); current.close() }()
+	var lastRecovery time.Time
 	rotation := time.NewTimer(s.config.Rotate)
 	retry := 2 * time.Second
 	defer rotation.Stop()
@@ -218,33 +257,60 @@ func (s *Session) Run(ctx context.Context, rolled func()) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-current.done:
-			return errors.New("exit connection closed")
+			if s.config.GoogleCLI != "" || time.Since(lastRecovery) < 30*time.Second {
+				return errors.New("exit connection closed")
+			}
+			lastRecovery = time.Now()
+		case failed := <-s.refresh:
+			if failed != current || time.Since(lastRecovery) < 30*time.Second {
+				continue
+			}
+			lastRecovery = time.Now()
 		case <-check.C:
 			if time.Since(time.Unix(0, s.last.Load())) >= s.config.Idle {
 				return Idle
 			}
+			continue
 		case <-deadline:
 			draining.close()
 			draining = nil
 			deadline = nil
+			continue
 		case <-rotation.C:
-			next, err := s.config.open(ctx)
-			if err != nil {
-				log.Printf("handover failed, keeping current exit and retrying in %s: %v", retry, err)
-				rotation.Reset(retry)
-				retry = min(retry*2, 16*time.Second)
-				continue
-			}
-			if draining != nil {
-				draining.close()
-			}
-			rotation.Reset(s.config.Rotate)
-			retry = 2 * time.Second
-			draining = current
-			current = next
-			s.active.Store(next)
-			deadline = time.After(s.config.Drain)
-			rolled()
 		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		next, err := open(ctx)
+		if err != nil {
+			log.Printf("handover failed, keeping current exit and retrying in %s: %v", retry, err)
+			rotation.Reset(retry)
+			retry = min(retry*2, 16*time.Second)
+			continue
+		}
+		if draining != nil {
+			draining.close()
+		}
+		rotation.Reset(s.config.Rotate)
+		retry = 2 * time.Second
+		draining = current
+		next.replaced = make(chan struct{})
+		current = next
+		s.active.Store(next)
+		close(draining.replaced)
+		deadline = time.After(s.config.Drain)
+		rolled()
 	}
+}
+
+func (s *Session) Ping(ctx context.Context, address netip.Addr, payload []byte) error {
+	current := s.active.Load()
+	if current == nil || current.ping == nil {
+		return net.ErrClosed
+	}
+	if err := current.ping(ctx, address, payload); err != nil {
+		return err
+	}
+	s.touch()
+	return nil
 }

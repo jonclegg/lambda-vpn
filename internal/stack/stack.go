@@ -3,16 +3,19 @@ package stack
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"sync"
 	"time"
 
 	"gvisor.dev/gvisor/pkg/buffer"
 	"gvisor.dev/gvisor/pkg/tcpip"
 	"gvisor.dev/gvisor/pkg/tcpip/adapters/gonet"
+	"gvisor.dev/gvisor/pkg/tcpip/checksum"
 	"gvisor.dev/gvisor/pkg/tcpip/header"
 	"gvisor.dev/gvisor/pkg/tcpip/link/channel"
 	"gvisor.dev/gvisor/pkg/tcpip/network/ipv4"
@@ -25,9 +28,11 @@ import (
 
 const mtu = 1280
 
+type pingFunc func(context.Context, netip.Addr, []byte) error
+
 // Run takes ownership of device. Each read and write must carry one raw IP packet.
 // dial must connect through the tunnel and preserve datagram boundaries for UDP.
-func Run(ctx context.Context, device io.ReadWriteCloser, dial func(context.Context, string, string) (net.Conn, error)) error {
+func Run(ctx context.Context, device io.ReadWriteCloser, dial func(context.Context, string, string) (net.Conn, error), ping pingFunc) error {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	closeDevice := sync.OnceFunc(func() { device.Close() })
@@ -97,12 +102,19 @@ func Run(ctx context.Context, device io.ReadWriteCloser, dial func(context.Conte
 	defer interrupt()
 	var writer sync.WaitGroup
 	writer.Go(func() { cancel(writePackets(ctx, device, link)) })
-	cancel(readPackets(device, link))
+	cancel(readPackets(ctx, device, link, ping))
 	writer.Wait()
 	return context.Cause(ctx)
 }
 
-func readPackets(device io.Reader, link *channel.Endpoint) error {
+func readPackets(ctx context.Context, device io.Reader, link *channel.Endpoint, ping pingFunc) error {
+	ctx, cancel := context.WithCancel(ctx)
+	var probes sync.WaitGroup
+	defer probes.Wait()
+	defer cancel()
+	// One socket per probe at the exit. Bound queued probes by the link's
+	// packet capacity so an echo flood cannot block TCP and UDP.
+	slots := make(chan struct{}, tcp.DefaultReceiveBufferSize/mtu+1)
 	data := make([]byte, mtu)
 	for {
 		count, err := device.Read(data)
@@ -115,6 +127,24 @@ func readPackets(device io.Reader, link *channel.Endpoint) error {
 		var protocol tcpip.NetworkProtocolNumber
 		switch data[0] >> 4 {
 		case 4:
+			// gVisor can answer ICMP itself. Only a verified response from
+			// the exit may generate an echo reply on the virtual link.
+			if count >= 20 && data[9] == 1 {
+				if ping != nil && validEcho(data[:count]) {
+					select {
+					case slots <- struct{}{}:
+						packet := append([]byte(nil), data[:count]...)
+						probes.Go(func() {
+							defer func() { <-slots }()
+							if ping(ctx, netip.AddrFrom4([4]byte(packet[16:20])), packet[26:]) == nil && ctx.Err() == nil {
+								sendReply(link, packet)
+							}
+						})
+					default:
+					}
+				}
+				continue
+			}
 			protocol = ipv4.ProtocolNumber
 		case 6:
 			protocol = ipv6.ProtocolNumber
@@ -182,4 +212,29 @@ func relay(ctx context.Context, local, remote net.Conn, datagrams bool) {
 	transfers.Go(func() { transfer(remote, local) })
 	transfer(local, remote)
 	transfers.Wait()
+}
+
+// Forward unfragmented IPv4 Echo Requests without IP options.
+func validEcho(packet []byte) bool {
+	return len(packet) >= 28 && packet[0] == 0x45 && int(binary.BigEndian.Uint16(packet[2:])) == len(packet) &&
+		binary.BigEndian.Uint16(packet[6:])&0xbfff == 0 && packet[20] == 8 && packet[21] == 0 &&
+		checksum.Checksum(packet[:20], 0) == 0xffff && checksum.Checksum(packet[20:], 0) == 0xffff
+}
+
+func sendReply(link *channel.Endpoint, packet []byte) {
+	source := [4]byte(packet[12:16])
+	copy(packet[12:16], packet[16:20])
+	copy(packet[16:20], source[:])
+	// The virtual reply starts a fresh IP hop. Its echo ID and sequence
+	// identify the Mac socket, independently of the Linux socket's ID.
+	packet[8] = 64
+	packet[10], packet[11] = 0, 0
+	binary.BigEndian.PutUint16(packet[10:], ^checksum.Checksum(packet[:20], 0))
+	packet[20], packet[22], packet[23] = 0, 0, 0
+	binary.BigEndian.PutUint16(packet[22:], ^checksum.Checksum(packet[20:], 0))
+	response := stack.NewPacketBuffer(stack.PacketBufferOptions{Payload: buffer.MakeWithData(packet)})
+	defer response.DecRef()
+	var packets stack.PacketBufferList
+	packets.PushBack(response)
+	link.WritePackets(packets)
 }

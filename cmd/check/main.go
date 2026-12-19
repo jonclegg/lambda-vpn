@@ -80,7 +80,18 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	duration := 90 * time.Second
+	full := os.Getenv("VPN_FULL_TEST") == "1"
+	var lifetime time.Duration
+	if full {
+		config.Rotate, lifetime = 13*time.Minute, 15*time.Minute
+		if config.GoogleCLI != "" {
+			config.Rotate, lifetime = 55*time.Minute, 60*time.Minute
+		}
+		config.Idle, config.Drain = 15*time.Minute, 65*time.Second
+		duration = lifetime + 2*time.Minute
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), duration)
 	defer cancel()
 	start := time.Now()
 	s, err := session.Start(ctx, config)
@@ -88,6 +99,7 @@ func run() error {
 		return err
 	}
 	fmt.Println("connected", time.Since(start))
+	connected := time.Now()
 	rolled := make(chan struct{}, 1)
 	done := make(chan error, 1)
 	go func() { defer close(done); done <- s.Run(ctx, func() { rolled <- struct{}{} }) }()
@@ -160,6 +172,22 @@ func run() error {
 			return err
 		}
 	}
+	if full {
+		// Keep the exit active with sparse requests. Open the persistent connection
+		// just before handover to avoid measuring the website's idle timeout.
+		for time.Since(connected) < config.Rotate-20*time.Second {
+			select {
+			case <-done:
+				return fmt.Errorf("session ended early")
+			case <-rolled:
+				return fmt.Errorf("unexpected early replacement")
+			case <-time.After(min(time.Minute, config.Rotate-20*time.Second-time.Since(connected))):
+				if err := get("https://example.com/"); err != nil {
+					return err
+				}
+			}
+		}
+	}
 	for {
 		select {
 		case <-rolled:
@@ -173,6 +201,18 @@ func run() error {
 			fmt.Println("existing HTTPS connection survived handover")
 			if err := get("https://example.com/"); err != nil {
 				return err
+			}
+			if full {
+				select {
+				case <-done:
+					return fmt.Errorf("session ended before original lifetime")
+				case <-time.After(time.Until(connected.Add(lifetime + time.Second))):
+				}
+				if err := get("https://example.com/"); err != nil {
+					return err
+				}
+				fmt.Println("verified beyond original lifetime", time.Since(connected))
+				return nil
 			}
 			err := <-done
 

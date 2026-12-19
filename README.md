@@ -34,8 +34,9 @@ Click **Check exit** to see which country Cloudflare reports for a fresh HTTPS
 request. An unexpected country can indicate a routing problem or a difference
 in how a site maps cloud addresses to countries. The check covers that request only.
 
-The tunnel carries TCP and UDP. The `ping` command uses a different protocol
-called ICMP, so it times out even when websites and DNS work. To test Google’s
+Both providers carry TCP and UDP. Google Cloud also forwards IPv4 `ping`
+through the exit. The Mac answers only after the exit receives a matching
+echo reply. AWS Lambda denies ICMP sockets. To test Google’s
 DNS server from Terminal, use `dig @8.8.8.8 example.com +short`.
 
 ## Where can I connect?
@@ -48,7 +49,7 @@ DNS server from Terminal, use `dig @8.8.8.8 example.com +short`.
 | | 🇬🇧 United Kingdom | |
 
 All nine AWS locations [passed a country check](docs/tests.md). The Google
-Cloud setup adds Stockholm, Sweden. The menu lists only the locations you
+Cloud setup supports the same nine countries. The menu lists only the locations you
 configure for each provider. Some sites block cloud addresses or assign them
 a different location.
 
@@ -98,8 +99,10 @@ to a new exit.
   blocks IPv6 on the tunnel. Local routes, other VPNs, some DNS queries and
   apps tied to a specific network interface can bypass it.
 - **Connection loss.** If the menu says **Traffic blocked**, switch off to
-  restore normal routing. If the background service crashes, macOS can resume
-  direct connections. There is no system-wide kill switch.
+  restore normal routing. A separate process holds the tunnel routes and DNS
+  if the packet service crashes. The restarted service stays blocked until you
+  disconnect. This protection ends if both processes die or the Mac restarts.
+  It does not cover traffic that bypasses the tunnel.
 - **Network requirements.** The Mac and Lambda need a direct UDP path. Networks
   that block it may still allow Google Cloud over HTTPS.
 

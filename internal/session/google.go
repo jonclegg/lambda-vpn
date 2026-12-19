@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"regexp"
 	"strings"
 	"syscall"
@@ -72,6 +73,9 @@ func connectGoogle(ctx context.Context, config *websocket.Config) (*link, error)
 	}
 	return &link{
 		done: streams.CloseChan(),
+		ping: func(ctx context.Context, address netip.Addr, payload []byte) error {
+			return flow.PingGoogle(ctx, streams, address, payload)
+		},
 		dial: func(ctx context.Context, network, address string, activity func()) (net.Conn, error) {
 			return flow.DialGoogle(ctx, streams, network, address, activity)
 		},

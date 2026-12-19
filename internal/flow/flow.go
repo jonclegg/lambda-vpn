@@ -100,29 +100,33 @@ func Dial(ctx context.Context, connection *quic.Conn, network, address string, a
 
 func DialGoogle(ctx context.Context, streams *yamux.Session, network, address string, activity func()) (net.Conn, error) {
 	return dial(ctx, network, address, activity, func(ctx context.Context) (net.Conn, error) {
-		// yamux has no context-aware Open. Release a late stream on cancellation.
-		type result struct {
-			stream net.Conn
-			err    error
-		}
-		opened := make(chan result)
-		go func() {
-			stream, err := streams.Open()
-			select {
-			case opened <- result{stream, err}:
-			case <-ctx.Done():
-				if stream != nil {
-					stream.Close()
-				}
-			}
-		}()
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case outcome := <-opened:
-			return outcome.stream, outcome.err
-		}
+		return openGoogle(ctx, streams)
 	})
+}
+
+func openGoogle(ctx context.Context, streams *yamux.Session) (net.Conn, error) {
+	// yamux has no context-aware Open. Release a late stream on cancellation.
+	type result struct {
+		stream net.Conn
+		err    error
+	}
+	opened := make(chan result)
+	go func() {
+		stream, err := streams.Open()
+		select {
+		case opened <- result{stream, err}:
+		case <-ctx.Done():
+			if stream != nil {
+				stream.Close()
+			}
+		}
+	}()
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case outcome := <-opened:
+		return outcome.stream, outcome.err
+	}
 }
 
 func dial(ctx context.Context, network, address string, activity func(), open func(context.Context) (net.Conn, error)) (net.Conn, error) {
@@ -219,7 +223,18 @@ func forward(ctx context.Context, stream net.Conn, connect func(context.Context,
 		return
 	}
 	target := netip.AddrPortFrom(netip.AddrFrom4([4]byte(header[1:5])), binary.BigEndian.Uint16(header[5:]))
-	if !Public(target.Addr()) || target.Port() == 0 {
+	if !Public(target.Addr()) {
+		return
+	}
+	if header[0] == 1 {
+		// Only Cloud Run can open ICMP sockets. The last two bytes carry
+		// the echo payload length instead of a port.
+		if _, google := stream.(*yamux.Stream); google {
+			forwardEcho(ctx, stream, target.Addr(), int(target.Port()), echo)
+		}
+		return
+	}
+	if target.Port() == 0 {
 		return
 	}
 	network := "tcp4"
