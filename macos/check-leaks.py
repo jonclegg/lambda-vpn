@@ -25,7 +25,7 @@ def probe(device, kind):
                 reply = connection.recv(4096)
                 if reply[:2] != identifier or len(reply) < 12 or not reply[2] & 128:
                     raise RuntimeError("Invalid DNS reply")
-        except TimeoutError:
+        except socket.timeout:
             return False
         except OSError as error:
             if error.errno not in (errno.EACCES, errno.EPERM):
