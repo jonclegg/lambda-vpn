@@ -18,6 +18,7 @@ GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -buildvcs=false \
 # Keep the archive hash stable when the binary hasn't changed.
 (cd "$directory" && TZ=UTC touch -t 200001010000 bootstrap && TZ=UTC zip -q -X exit.zip bootstrap)
 mv "$directory/exit.zip" infra/exit.zip
+export TF_VAR_package_file=exit.zip
 terraform -chdir=infra init -input=false -lockfile=readonly
 case "$1" in
     plan) terraform -chdir=infra plan -input=false ;;

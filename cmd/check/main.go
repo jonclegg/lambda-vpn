@@ -10,6 +10,7 @@ import (
 	"net/http/httptrace"
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -37,14 +38,18 @@ func run() error {
 	}
 	profile := os.Getenv("AWS_PROFILE")
 	if profile == "" {
-		profile = "default"
+		return fmt.Errorf("set AWS_PROFILE to your client profile")
+	}
+	match := regexp.MustCompile(`^https://[a-z0-9]+\.lambda-url\.([a-z]{2}-[a-z]+-[0-9]+)\.on\.aws/$`).FindStringSubmatch(os.Args[1])
+	if match == nil {
+		return fmt.Errorf("expected an HTTPS Lambda function URL")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	start := time.Now()
 	s, err := session.Start(ctx, session.Config{
 		UID: os.Getuid(), AWSProfile: profile, AWSCLI: executable,
-		URL: os.Args[1], Region: os.Getenv("AWS_REGION"),
+		URL: os.Args[1], Region: match[1],
 		Rotate: 25 * time.Second, Drain: 12 * time.Second, Idle: 12 * time.Second,
 	})
 	if err != nil {

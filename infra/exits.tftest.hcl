@@ -1,8 +1,10 @@
 mock_provider "aws" {}
 
 variables {
-  account_id = "123456789012"
-  locations  = { eu-north-1 = "Sweden", ap-northeast-1 = "Japan" }
+  # Mocked plans only need a stable file to hash.
+  package_file = "main.tf"
+  account_id   = "123456789012"
+  locations    = { eu-north-1 = "Sweden", ap-northeast-1 = "Japan" }
 }
 
 run "regional_exits" {

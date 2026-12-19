@@ -26,6 +26,9 @@ class ConfigurationTests(unittest.TestCase):
             })
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
             previous = path.read_bytes()
+            with patch.dict(os.environ, AWS_PROFILE="bad profile"), self.assertRaises(ValueError):
+                configure.main(["--terraform"])
+            self.assertEqual(path.read_bytes(), previous)
             output.return_value = json.dumps({"us-east-1": exits["eu-north-1"]})
             with self.assertRaises(ValueError):
                 configure.main(["--terraform"])

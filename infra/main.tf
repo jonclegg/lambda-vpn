@@ -17,6 +17,11 @@ variable "account_id" {
   }
 }
 
+variable "package_file" {
+  description = "Linux Arm64 Lambda archive built by deploy.sh."
+  type        = string
+}
+
 variable "locations" {
   description = "AWS regions to provision and their names in the Mac menu."
   type        = map(string)
@@ -75,8 +80,8 @@ resource "aws_lambda_function" "exit" {
   architectures    = ["arm64"]
   memory_size      = 256
   timeout          = 900
-  filename         = "${path.module}/exit.zip"
-  source_code_hash = filebase64sha256("${path.module}/exit.zip")
+  filename         = var.package_file
+  source_code_hash = filebase64sha256(var.package_file)
   logging_config {
     log_format            = "JSON"
     application_log_level = "ERROR"

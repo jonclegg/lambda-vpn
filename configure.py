@@ -14,6 +14,10 @@ def make_config(exits, idle_minutes=15):
     executable = shutil.which("aws")
     if not profile or not executable:
         raise SystemExit("Set AWS_PROFILE and install AWS CLI v2 on PATH.")
+    if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.@+=,:-]*", profile):
+        raise ValueError("Invalid AWS profile name")
+    if not isinstance(idle_minutes, int) or not 1 <= idle_minutes <= 1440:
+        raise ValueError("IdleMinutes must be between 1 and 1440")
     if not exits:
         raise ValueError("No exits configured")
     for region, exit_info in exits.items():
