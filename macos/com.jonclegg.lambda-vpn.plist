@@ -2,9 +2,9 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>Label</key><string>com.stealthbox.menu</string>
+    <key>Label</key><string>com.jonclegg.lambda-vpn</string>
     <key>ProgramArguments</key>
-    <array><string>/usr/local/libexec/stealthbox-menu</string></array>
+    <array><string>/Applications/Lambda VPN.app/Contents/MacOS/Lambda VPN</string></array>
     <key>RunAtLoad</key><true/>
 </dict>
 </plist>

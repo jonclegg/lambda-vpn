@@ -4,13 +4,29 @@ if [[ $EUID == 0 ]]; then
     echo 'Run as the logged-in user with bash macos/uninstall.sh' >&2
     exit 1
 fi
+app="/Applications/Lambda VPN.app"
+if [[ -L "$app" || ( -e "$app" && "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" != com.jonclegg.lambda-vpn ) ]]; then
+    echo "Refusing to replace or remove an unrelated app at $app" >&2
+    exit 1
+fi
 sudo -v
+if launchctl print "gui/$UID/com.jonclegg.lambda-vpn" >/dev/null 2>&1; then
+    launchctl bootout "gui/$UID/com.jonclegg.lambda-vpn"
+fi
 if launchctl print "gui/$UID/com.stealthbox.menu" >/dev/null 2>&1; then
     launchctl bootout "gui/$UID/com.stealthbox.menu"
+fi
+# Finder can reopen the app independently of its login agent.
+if ! /usr/bin/pkill -U "$UID" -fx '/Applications/Lambda VPN[.]app/Contents/MacOS/Lambda VPN'; then
+    if /usr/bin/pgrep -U "$UID" -fx '/Applications/Lambda VPN[.]app/Contents/MacOS/Lambda VPN' >/dev/null; then
+        echo "Quit Lambda VPN before continuing." >&2
+        exit 1
+    fi
 fi
 if launchctl print system/com.stealthbox.vpn >/dev/null 2>&1; then
     sudo launchctl bootout system/com.stealthbox.vpn
 fi
-rm -f "$HOME/Library/LaunchAgents/com.stealthbox.menu.plist"
+rm -f "$HOME/Library/LaunchAgents/com.stealthbox.menu.plist" "$HOME/Library/LaunchAgents/com.jonclegg.lambda-vpn.plist"
+sudo rm -rf "$app"
 sudo rm -f /Library/LaunchDaemons/com.stealthbox.vpn.plist /usr/local/libexec/stealthbox-vpn \
     /usr/local/libexec/stealthbox-menu /etc/stealthbox-vpn.json /var/run/stealthbox-vpn.sock
