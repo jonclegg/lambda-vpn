@@ -52,11 +52,12 @@ The iOS 17+ app uses the exits you set up on your Mac. It’s a development
 build you sign and install with Xcode. You need a physical device to connect.
 
 1. [Build the app](ios/README.md) on your Mac. The build includes the
-   countries and providers you configured. Rebuild after adding locations.
+   countries and providers you configured. After adding locations, rebuild
+   the app and repeat the access transfer below.
 2. [Send VPN access](ios/export.md) once from your Mac to the paired device.
    Use dedicated keys limited to your exits. The app saves them in Keychain.
-3. Tap a nearby marker to select it, or tap the country name for the full list.
-   Choose a provider, tap **Connect** and approve the iOS VPN configuration.
+3. Choose a provider, then tap a nearby marker or tap the country name
+   for the full list. Tap **Connect** and approve the iOS VPN configuration.
 4. The marker turns green when iOS reports a connection. Tap **Disconnect**
    before changing locations or when you’re done.
 
