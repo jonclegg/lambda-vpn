@@ -97,10 +97,13 @@ struct ConnectionButton: View {
 }
 
 private struct PowerPress: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
+            .saturation(enabled ? 1 : 0.35)
+            .opacity(enabled ? 1 : 0.72)
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.94 : 1)
             .brightness(configuration.isPressed ? 0.1 : 0)
             .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: configuration.isPressed)

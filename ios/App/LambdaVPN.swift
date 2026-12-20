@@ -81,9 +81,11 @@ struct ConnectionView: View {
                             Label(message, systemImage: "exclamationmark.triangle")
                                 .foregroundStyle(.red)
                         }
+                        #if !targetEnvironment(simulator)
                         if !preferences.loaded && !preferences.loading && !busy && message != nil {
                             Button("Retry loading VPN settings") { Task { await reload() } }
                         }
+                        #endif
                         if let selection {
                             locationPicker(selection)
                         }
