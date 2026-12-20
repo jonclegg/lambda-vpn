@@ -15,7 +15,7 @@ targets:
     type: application
     platform: iOS
     sources: [App, Shared]
-    postBuildScripts:
+    postBuildScripts: &bundleLocations
       - name: Bundle VPN locations
         basedOnDependencyAnalysis: false
         script: |
@@ -38,6 +38,7 @@ targets:
     type: app-extension
     platform: iOS
     sources: [Tunnel, Shared]
+    postBuildScripts: *bundleLocations
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: com.jonclegg.LambdaVPN.Tunnel
       SWIFT_OBJC_BRIDGING_HEADER: Tunnel/Bridge.h

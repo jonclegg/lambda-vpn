@@ -150,7 +150,23 @@ struct ConnectionView: View {
         if active, let configuration = manager?.protocolConfiguration as? NETunnelProviderProtocol,
            let selected = configuration.providerConfiguration?["region"] as? String {
             region = selected
+        } else if !active && selection == nil {
+            selectDefault()
         }
+    }
+
+    private func selectDefault() {
+        guard !locations.isEmpty else { return }
+        region = locations["eu-north-1"] != nil ? "eu-north-1" : locations.keys.sorted().first!
+    }
+
+    private func selectAvailable() {
+        guard !active, (credentials?.expires ?? .distantPast) <= Date(), let profile else { return }
+        let available = profile.exits.filter {
+            $1.expires > Date() && $1.url == locations[$0]?.url
+        }
+        let sameCountry = available.filter { $1.country == selection?.country }
+        region = sameCountry.keys.sorted().first ?? available.keys.sorted().first ?? region
     }
 
     private func reload() async {
@@ -170,14 +186,15 @@ struct ConnectionView: View {
         #endif
         do {
             locations = try Location.bundled()
-            if !active && selection == nil {
-                region = locations["eu-north-1"] != nil ? "eu-north-1" : locations.keys.sorted().first!
-            }
+            if !active && selection == nil { selectDefault() }
             let transfer = FileManager.default.temporaryDirectory.appending(path: "access.json")
             if FileManager.default.fileExists(atPath: transfer.path) {
                 try ProfileStore.receive(from: transfer, locations: locations)
             }
+        } catch { message = error.localizedDescription }
+        do {
             profile = try ProfileStore.load().map(MobileProfile.decode)
+            selectAvailable()
         } catch { message = error.localizedDescription }
     }
 
