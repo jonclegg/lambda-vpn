@@ -4,18 +4,17 @@
 
 <h1 align="center">Lambda VPN</h1>
 
-<p align="center">Browse from another country using your own AWS or Google Cloud account. Pick a location in the Mac menu bar and connect when you need it.</p>
+<p align="center">Browse from another country on Mac, iPhone or iPad using your own AWS or Google Cloud account.</p>
 
 <p align="center">
   <a href="docs/setup.md">Set up AWS</a> ·
   <a href="docs/google.md">Set up Google Cloud</a> ·
+  <a href="#iphone-and-ipad">iPhone and iPad</a> ·
   <a href="docs/tests.md">See test results</a> ·
   <a href="RELEASE.md">Release notes</a>
 </p>
 
-## Get started
-
-For iPhone and iPad, see the [iOS app and device setup](ios/README.md).
+## Set up on Mac
 
 <img align="right" src="docs/menu.png" width="300" alt="Lambda VPN menu with AWS selected, Sweden checked and the VPN off">
 
@@ -32,7 +31,7 @@ Choose AWS, Google Cloud or both. Review the account, countries and costs
 before approving deployment. Already installed? [Update the Mac app and
 service](docs/setup.md#existing-installations) without redeploying your exits.
 
-### Connect
+### Connect on Mac
 
 1. Click **VPN** in the Mac menu bar.
 2. If both providers are available, pick one. Choose a country and turn on the switch.
@@ -45,6 +44,30 @@ remembers your last choice.
 
 <br clear="right">
 
+## iPhone and iPad
+
+<img align="right" src="docs/iphone.png" width="210" alt="Lambda VPN in iPhone Simulator with Sweden selected on the regional map">
+
+The iOS 17+ app uses the exits you set up on your Mac. It’s a development
+build you sign and install with Xcode. You need a physical device to connect.
+
+1. [Build the app](ios/README.md) on your Mac. The build includes the
+   countries and providers you configured. Rebuild after adding locations.
+2. [Send VPN access](ios/export.md) once from your Mac to the paired device.
+   Use dedicated keys limited to your exits. The app saves them in Keychain.
+3. Tap a nearby marker to select it, or tap the country name for the full list.
+   Choose a provider, tap **Connect** and approve the iOS VPN configuration.
+4. The marker turns green when iOS reports a connection. Tap **Disconnect**
+   before changing locations or when you’re done.
+
+The map works offline and shows approximate cloud regions. The indicator
+reports tunnel status. It doesn't verify where websites locate your IP.
+
+**There’s no kill switch on iOS.** If the tunnel stops, normal routing
+can resume. The Mac firewall and crash protections below apply only to macOS.
+
+<br clear="right">
+
 ## Which provider should I use?
 
 Start with **AWS** for lower hourly costs. Choose **Google Cloud** if you
@@ -52,14 +75,14 @@ need ping or your network blocks direct UDP connections.
 
 | | AWS Lambda | Google Cloud Run |
 | --- | --- | --- |
-| Mac to exit | Encrypted QUIC over UDP | Encrypted WebSocket over HTTPS |
+| Device to exit | Encrypted QUIC over UDP | Encrypted WebSocket over HTTPS |
 | Traffic through the exit | IPv4 TCP and UDP | IPv4 TCP, UDP and ping |
 | Estimated compute per connected hour | $0.013 in Stockholm | $0.091 at example rates |
 | Estimated outbound data | $0.09 per GB | $0.12 per GiB to North America or Europe |
 | Replacement starts | After 13 minutes | After 55 minutes |
 | Setup | [AWS guide](docs/setup.md) | [Google Cloud guide](docs/google.md) |
 
-## Check the connection
+## Check the connection on Mac
 
 While disconnected, click **Test latency**. **Use fastest** selects the
 quickest response for the current provider. Check the country before
@@ -94,7 +117,7 @@ break when the previous exit closes.
 
 An hour in Stockholm on AWS with 1 GB of outbound traffic costs about
 **10¢** before free allowances and small request charges. Downloads leave
-the cloud on their way to your Mac. Uploads leave it on their way to the
+the cloud on their way to your device. Uploads leave it on their way to the
 website. Both count.
 
 Prices vary by region. The [Google Cloud estimate](docs/google.md#costs-and-limits)
@@ -104,25 +127,25 @@ logs, images and secrets may still cost money.
 
 ## How it works
 
-Suppose you choose AWS and Japan. Your Mac starts a Lambda function in Tokyo and opens an
+Suppose you choose AWS and Japan. Your device starts a Lambda function in Tokyo and opens an
 encrypted connection directly to it. The function connects to websites on
 your behalf. Switching off ends the session and restores normal routing.
 
 ```text
-Your Mac  ── encrypted tunnel ──▶  Lambda in Tokyo  ──▶  Website
+Your device  ── encrypted tunnel ──▶  Lambda in Tokyo  ──▶  Website
 ```
 
-AWS limits each run to 15 minutes. After 13 minutes, the Mac starts a replacement.
+AWS limits each run to 15 minutes. After 13 minutes, the app starts a replacement.
 Once it connects, new traffic uses it. Existing connections get up to 65 more
 seconds on the old one. Your public IP can change, and long downloads or live
 connections may need to reconnect.
 
 Google Cloud uses an encrypted WebSocket over HTTPS to reach Cloud Run.
-The Mac starts a replacement session after 55 minutes. Existing connections
+The app starts a replacement session after 55 minutes. Existing connections
 get the same 65 seconds to finish. Neither provider moves an open connection
 to a new exit.
 
-## What to know before relying on it
+## Traffic protection on Mac
 
 In [Stockholm tests on both providers](docs/tests.md#direct-wi-fi-bypass-checks-on-december-19-2026),
 we forced new TCP connections and DNS queries onto Wi-Fi. Both worked before
@@ -142,7 +165,7 @@ failed on each, as expected.
   you disconnect. This protection depends on the route process staying alive
   and ends when the Mac restarts.
 
-## Troubleshooting
+## Troubleshooting on Mac
 
 | Symptom | What to do |
 | --- | --- |
