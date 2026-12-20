@@ -100,3 +100,11 @@ No installation, cloud changes or additional costs.
 
 The README keeps heading dividers clear of the Mac menu screenshot.
 No installation, cloud changes or added cost.
+
+# 2026-12-20 · [PR #14](https://github.com/jonclegg/lambda-vpn/pull/14)
+
+The new iOS 17+ app connects iPhone and iPad to existing AWS and Google
+Cloud exits. [Build and sign the app](ios/README.md), then export and
+privately transfer a fresh profile for each credential lifetime. AWS needs
+an assumable role. There is no new service to run. Existing compute and data
+rates apply while connected. Local builds and offline tests cost $0.

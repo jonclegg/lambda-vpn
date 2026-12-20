@@ -7,3 +7,7 @@ infra/*.tfvars.json
 infra/*.tfplan
 infra/exit.zip
 infra/crash*.log
+
+ios/*.xcodeproj/
+ios/*/Info.plist
+ios/*.json

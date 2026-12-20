@@ -19,8 +19,10 @@ import (
 var googleRegion = regexp.MustCompile(`^[a-z]+-[a-z]+[0-9]+$`)
 var googleKey = regexp.MustCompile(`^[A-Za-z0-9_+=/-]{32,256}$`)
 
+func (c Config) isGoogle() bool { return c.GoogleToken != "" || c.GoogleCLI != "" }
+
 func (c Config) ValidateGoogle() error {
-	if err := validateCLI(c.GoogleCLI); err != nil {
+	if err := validateCLI(c.GoogleCLI); c.GoogleToken == "" && err != nil {
 		return err
 	}
 	if !googleRegion.MatchString(c.Region) || !regexp.MustCompile(`^https://[a-z][a-z0-9-]*-[0-9]+\.`+c.Region+`\.run\.app$`).MatchString(c.URL) {
@@ -36,13 +38,16 @@ func (c Config) openGoogle(ctx context.Context) (*link, error) {
 	if err := c.ValidateGoogle(); err != nil {
 		return nil, err
 	}
-	output, err := c.userCommand(ctx, c.GoogleCLI, "auth", "print-identity-token", "--quiet")
-	if ctx.Err() != nil {
-		return nil, fmt.Errorf("Google sign-in: %w", ctx.Err())
-	}
-	token := strings.TrimSpace(string(output))
-	if err != nil || token == "" || strings.ContainsAny(token, " \t\r\n") {
-		return nil, errors.New("Google sign-in failed. Run gcloud auth login and try again.")
+	token := c.GoogleToken
+	if token == "" {
+		output, err := c.userCommand(ctx, c.GoogleCLI, "auth", "print-identity-token", "--quiet")
+		if ctx.Err() != nil {
+			return nil, fmt.Errorf("Google sign-in: %w", ctx.Err())
+		}
+		token = strings.TrimSpace(string(output))
+		if err != nil || token == "" || strings.ContainsAny(token, " \t\r\n") {
+			return nil, errors.New("Google sign-in failed. Run gcloud auth login and try again.")
+		}
 	}
 	config, err := websocket.NewConfig("wss://"+strings.TrimPrefix(c.URL, "https://")+"/vpn", c.URL)
 	if err != nil {
