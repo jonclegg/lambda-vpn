@@ -33,16 +33,16 @@ struct Location: Decodable {
 
 struct MobileExit: Codable {
     let country, provider, url: String
-    let expires: Date
-    let accessKeyId, secretAccessKey, sessionToken, googleKey, identityToken: String?
+    let accessKeyId, secretAccessKey, googleKey, serviceAccount, privateKey: String?
 
     func valid(region: String) -> Bool {
         guard Location(country: country, provider: provider, url: url).valid(region: region) else { return false }
         if provider == "AWS" {
-            return [accessKeyId, secretAccessKey, sessionToken].allSatisfy { $0?.isEmpty == false }
+            return [accessKeyId, secretAccessKey].allSatisfy { $0?.isEmpty == false }
         }
         return googleKey?.wholeMatch(of: /[A-Za-z0-9_+=\/-]{32,256}/) != nil
-            && identityToken?.isEmpty == false
+            && serviceAccount?.hasSuffix(".iam.gserviceaccount.com") == true
+            && privateKey?.hasPrefix("-----BEGIN PRIVATE KEY-----") == true
     }
 }
 
@@ -51,7 +51,6 @@ struct MobileProfile: Decodable {
 
     static func decode(_ data: Data) throws -> MobileProfile {
         let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
         let profile = try decoder.decode(Self.self, from: data)
         guard !profile.exits.isEmpty, profile.exits.allSatisfy({ $1.valid(region: $0) }) else {
             throw CocoaError(.fileReadCorruptFile)
@@ -72,10 +71,13 @@ enum ProfileStore {
         let data = try Data(contentsOf: file)
         try FileManager.default.removeItem(at: file)
         let profile = try MobileProfile.decode(data)
-        guard profile.exits.allSatisfy({ locations[$0]?.url == $1.url && $1.expires > Date() }) else {
+        guard profile.exits.allSatisfy({ locations[$0]?.url == $1.url }) else {
             throw CocoaError(.fileReadCorruptFile)
         }
         try save(data)
+        guard try load() == data else { throw CocoaError(.fileReadCorruptFile) }
+        let receipt = file.deletingLastPathComponent().appending(path: "vpn-ready-\(profile.exits.count)")
+        try Data().write(to: receipt)
     }
 
     static func save(_ data: Data) throws {

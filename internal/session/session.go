@@ -31,7 +31,7 @@ import (
 
 type Config struct {
 	AWSKey               aws.Credentials
-	GoogleToken          string
+	GoogleToken          func(context.Context) (string, error)
 	UID                  int
 	AWSProfile, AWSCLI   string
 	GoogleCLI, GoogleKey string

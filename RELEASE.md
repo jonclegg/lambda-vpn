@@ -105,7 +105,6 @@ No installation, cloud changes or added cost.
 
 The new iOS 17+ app connects iPhone and iPad to existing AWS and Google
 Cloud exits. [Build and sign the app](ios/README.md), which includes
-the Mac's locations. Send access from the Mac to the paired device for
-each credential lifetime. No file selection is needed. AWS needs
-an assumable role. There is no new service to run. Existing compute and data
+the Mac's locations. Provision dedicated VPN-only keys once from the Mac
+to the paired device. No file selection or hourly transfer is needed. There is no new service to run. Existing compute and data
 rates apply while connected. Local builds and offline tests cost $0.

@@ -53,10 +53,8 @@ struct ConnectionView: View {
                 }
                 #endif
                 if let selection {
-                    TimelineView(.periodic(from: .now, by: 1)) { clock in
-                        controls(selection, now: clock.date)
-                    }
-                    .listRowBackground(Color.clear)
+                    controls(selection)
+                        .listRowBackground(Color.clear)
                     let providers = Set(locations.values.map(\.provider)).sorted()
                     if providers.count > 1 {
                         Picker("Provider", selection: Binding(get: { selection.provider }, set: { provider in
@@ -118,8 +116,7 @@ struct ConnectionView: View {
         }
     }
 
-    private func controls(_ exit: Location, now: Date) -> some View {
-        let expired = (credentials?.expires ?? .distantPast) <= now
+    private func controls(_ exit: Location) -> some View {
         return VStack(spacing: 12) {
             Image(systemName: status == .connected ? "checkmark.shield.fill" : "shield")
                 .font(.system(size: 54))
@@ -134,9 +131,9 @@ struct ConnectionView: View {
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
-            .disabled(busy || status == .disconnecting || (!active && (expired || !preferencesLoaded)))
+            .disabled(busy || status == .disconnecting || (!active && (credentials == nil || !preferencesLoaded)))
             #if !targetEnvironment(simulator)
-            if !active && expired {
+            if !active && credentials == nil {
                 Text("This device needs \(exit.provider) access from your Mac.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
@@ -161,9 +158,9 @@ struct ConnectionView: View {
     }
 
     private func selectAvailable() {
-        guard !active, (credentials?.expires ?? .distantPast) <= Date(), let profile else { return }
+        guard !active, credentials == nil, let profile else { return }
         let available = profile.exits.filter {
-            $1.expires > Date() && $1.url == locations[$0]?.url
+            $1.url == locations[$0]?.url
         }
         let sameCountry = available.filter { $1.country == selection?.country }
         region = sameCountry.keys.sorted().first ?? available.keys.sorted().first ?? region
@@ -199,7 +196,7 @@ struct ConnectionView: View {
     }
 
     private func connect() async {
-        guard preferencesLoaded, !busy, !active, let exit = credentials, exit.expires > Date() else { return }
+        guard preferencesLoaded, !busy, !active, let exit = credentials else { return }
         busy = true
         defer { busy = false }
         message = nil

@@ -34,13 +34,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 guard let configuration = protocolConfiguration as? NETunnelProviderProtocol,
                       let region = configuration.providerConfiguration?["region"] as? String,
                       let data = try ProfileStore.load(),
-                      let exit = try MobileProfile.decode(data).exits[region], exit.expires > Date(),
+                      let exit = try MobileProfile.decode(data).exits[region],
                       try Location.bundled()[region]?.url == exit.url else {
                     throw NSError(domain: "LambdaVPN", code: 1, userInfo: [
                         NSLocalizedDescriptionKey: "Set up access from your Mac for this location."])
                 }
                 let encoder = JSONEncoder()
-                encoder.dateEncodingStrategy = .iso8601
                 let selected = try encoder.encode(exit)
                 started = completionHandler
                 identifier = UInt(bitPattern: Unmanaged.passRetained(self).toOpaque())

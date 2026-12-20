@@ -1,46 +1,46 @@
-# Send VPN access to a paired device
+# Provision a paired iPhone or iPad
 
-Use the Mac account that ran [setup](../docs/setup.md). The exporter reads
-`~/Library/Application Support/Lambda VPN/config.json` and uses the signed-in
-command-line tools on your PATH. It does not need administrator access.
+Use a separate identity for each device. These keys remain usable until
+revoked. Never use an administrator key or your Mac sign-in credentials.
+The app does not require periodic transfers.
 
-From the repository root, choose one command. Replace the example role ARN
-with your own and DEVICE with the identifier from `xcrun devicectl list devices`.
-Install the development build first. To include both providers, add `--google` to the AWS command.
+## Permissions
+
+For AWS, create an IAM user without console access. Grant the two actions
+and conditions in the [client policy](../infra/main.tf) for the exact
+function ARNs behind the configured URLs. Verify each function URL matches
+the Mac configuration. Save the JSON output of IAM CreateAccessKey in a
+private temporary directory with owner-only permissions.
+
+For Google Cloud, create a dedicated service account with no project roles.
+Grant roles/run.invoker separately on each configured Cloud Run service.
+Create a JSON key in the same private directory. The app exchanges this
+key for a fresh identity token addressed to the chosen service whenever
+it opens or rotates a connection. The transfer also includes the shared
+exit key from the Mac configuration.
+
+## Transfer
+
+Install the signed development build. Disconnect the VPN. Run from the
+repository root with the paired device identifier from
+`xcrun devicectl list devices`. Substitute the private key file paths.
+Omit a provider flag to provision only the other provider.
 
 ```sh
-python3 ios/export.py --aws-role arn:aws:iam::123456789012:role/mobile-vpn --device DEVICE
-python3 ios/export.py --google --device DEVICE
+python3 ios/export.py --device DEVICE --aws-key AWS_FILE --google-key GOOGLE_FILE
 ```
 
-The command sends credentials to the development app’s private temporary
-directory over the paired connection and removes the temporary Mac copy.
-Bring Lambda VPN to the foreground. It removes the transfer file, checks
-each endpoint against the built-in list, then stores access in Keychain.
-There is no Files picker. The transfer replaces all existing access, so
-include both providers together if you use both. If you changed the bundle
-identifier, update it in export.py too.
+The command uses the app's private temporary directory. If you changed
+the bundle identifier, update it in export.py too. Bring Lambda VPN to
+the foreground. It removes the transfer file, checks the endpoints against
+the built-in list and replaces the previous Keychain entry. A new empty
+file named vpn-ready-N in the app's temporary directory confirms that it
+read back the saved data for N exits. Check the timestamp on repeat transfers.
+Remove the private source files from the Mac after verification.
 
-Disconnect and repeat before access expires. At expiration the tunnel
-stops and normal network routing resumes.
+## Revocation
 
-## AWS
-
-The Mac AWS profile must have permission to assume the specified role, and
-the role must trust the profile's principal. Use a dedicated role in the
-account hosting your exits with the Terraform `client_policy_arn` policy
-attached. The existing Mac installation alone may lack that role or trust
-relationship. The exporter does not change IAM.
-
-The exporter asks STS for a one-hour session restricted to invoking
-`lambda-vpn-exit` through authenticated function URLs in the configured
-regions. It never exports the Mac profile's own credentials. Custom function
-names require a matching change to the session policy.
-
-## Google Cloud
-
-Use the account authorized by [Google setup](../docs/google.md). The exporter
-includes the current gcloud identity token and each exit's **long-lived
-shared key**. The identity token may also work with other services that
-trust that account and audience. Use a dedicated account. If the file is
-exposed, rotate the exit key even after the token expires.
+If the device is lost, disable its IAM access key and Google service
+account key, remove its invocation permissions and rotate the shared Google
+exit key. Existing sessions may remain active until closed. To rotate keys,
+provision replacements, verify the transfer, then revoke the old keys.

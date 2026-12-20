@@ -23,13 +23,13 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/jonclegg/lambda-vpn/internal/session"
 	"github.com/jonclegg/lambda-vpn/internal/stack"
+	"golang.org/x/oauth2/jwt"
 )
 
 func main() {}
 
 type exit struct {
-	Provider, URL, GoogleKey, IdentityToken, AccessKeyID, SecretAccessKey, SessionToken string
-	Expires                                                                             time.Time
+	Provider, URL, GoogleKey, ServiceAccount, PrivateKey, AccessKeyID, SecretAccessKey string
 }
 type device struct {
 	identifier C.uintptr_t
@@ -62,28 +62,30 @@ func (d *device) run(data []byte, region string) error {
 		return err
 	}
 
-	if !location.Expires.After(time.Now()) {
-		return errors.New("Refresh VPN access from your Mac.")
-	}
 	configuration := session.Config{Region: region, URL: location.URL, Drain: 65 * time.Second}
 	switch location.Provider {
 	case "Google Cloud":
-		if location.IdentityToken == "" {
-			return errors.New("Missing identity token")
+		identity := jwt.Config{Email: location.ServiceAccount, PrivateKey: []byte(location.PrivateKey),
+			TokenURL: "https://oauth2.googleapis.com/token", PrivateClaims: map[string]any{"target_audience": location.URL}, UseIDToken: true}
+		configuration.GoogleToken = func(ctx context.Context) (string, error) {
+			token, err := identity.TokenSource(ctx).Token()
+			if err != nil {
+				return "", err
+			}
+			return token.AccessToken, nil
 		}
-		configuration.GoogleToken = location.IdentityToken
 		configuration.GoogleKey = location.GoogleKey
 		configuration.Rotate = 55 * time.Minute
 	case "AWS":
-		configuration.AWSKey = aws.Credentials{AccessKeyID: location.AccessKeyID, SecretAccessKey: location.SecretAccessKey, SessionToken: location.SessionToken}
-		if !configuration.AWSKey.HasKeys() || location.SessionToken == "" {
+		configuration.AWSKey = aws.Credentials{AccessKeyID: location.AccessKeyID, SecretAccessKey: location.SecretAccessKey}
+		if !configuration.AWSKey.HasKeys() {
 			return errors.New("Missing AWS credentials")
 		}
 		configuration.Rotate = 13 * time.Minute
 	default:
 		return errors.New("Unknown provider")
 	}
-	ctx, cancel := context.WithDeadline(d.ctx, location.Expires)
+	ctx, cancel := context.WithCancel(d.ctx)
 	defer cancel()
 	connection, err := session.Start(ctx, configuration)
 	if err != nil {
@@ -114,7 +116,7 @@ func tunnelStart(identifier C.uintptr_t, profile unsafe.Pointer, length C.int, r
 		err := d.run(data, name)
 		cancel()
 		devices.Delete(identifier)
-		message := "VPN session ended. Check your network and profile expiration."
+		message := "VPN session ended. Check your network and VPN access."
 		if err != nil && !errors.Is(err, context.Canceled) {
 			message = err.Error()
 		}

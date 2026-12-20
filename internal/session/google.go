@@ -19,10 +19,10 @@ import (
 var googleRegion = regexp.MustCompile(`^[a-z]+-[a-z]+[0-9]+$`)
 var googleKey = regexp.MustCompile(`^[A-Za-z0-9_+=/-]{32,256}$`)
 
-func (c Config) isGoogle() bool { return c.GoogleToken != "" || c.GoogleCLI != "" }
+func (c Config) isGoogle() bool { return c.GoogleToken != nil || c.GoogleCLI != "" }
 
 func (c Config) ValidateGoogle() error {
-	if err := validateCLI(c.GoogleCLI); c.GoogleToken == "" && err != nil {
+	if err := validateCLI(c.GoogleCLI); c.GoogleToken == nil && err != nil {
 		return err
 	}
 	if !googleRegion.MatchString(c.Region) || !regexp.MustCompile(`^https://[a-z][a-z0-9-]*-[0-9]+\.`+c.Region+`\.run\.app$`).MatchString(c.URL) {
@@ -38,8 +38,14 @@ func (c Config) openGoogle(ctx context.Context) (*link, error) {
 	if err := c.ValidateGoogle(); err != nil {
 		return nil, err
 	}
-	token := c.GoogleToken
-	if token == "" {
+	var token string
+	if c.GoogleToken != nil {
+		var err error
+		token, err = c.GoogleToken(ctx)
+		if err != nil || token == "" {
+			return nil, errors.New("Could not obtain Google Cloud VPN access")
+		}
+	} else {
 		output, err := c.userCommand(ctx, c.GoogleCLI, "auth", "print-identity-token", "--quiet")
 		if ctx.Err() != nil {
 			return nil, fmt.Errorf("Google sign-in: %w", ctx.Err())

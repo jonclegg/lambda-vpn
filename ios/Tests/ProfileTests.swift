@@ -4,9 +4,9 @@ import XCTest
 final class ProfileTests: XCTestCase {
     let profile = """
     {"exits":{"eu-north-1":{"country":"Sweden","provider":"AWS","url":"https://abc.lambda-url.eu-north-1.on.aws/",
-    "expires":"2100-01-01T00:00:00Z","accessKeyId":"id","secretAccessKey":"secret","sessionToken":"session"},
+    "accessKeyId":"id","secretAccessKey":"secret"},
     "europe-north1":{"country":"Finland","provider":"Google Cloud","url":"https://vpn-123.europe-north1.run.app",
-    "expires":"2100-01-01T00:00:00Z","googleKey":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","identityToken":"token"}}}
+    "googleKey":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","serviceAccount":"vpn@test.iam.gserviceaccount.com","privateKey":"-----BEGIN PRIVATE KEY-----"}}}
     """
 
     #if targetEnvironment(simulator)
@@ -46,11 +46,11 @@ final class ProfileTests: XCTestCase {
     func testProviders() throws {
         let decoded = try MobileProfile.decode(Data(profile.utf8))
         XCTAssertEqual(decoded.exits.count, 2)
-        XCTAssertEqual(decoded.exits["eu-north-1"]?.expires.timeIntervalSince1970, 4102444800)
+        XCTAssertEqual(decoded.exits["eu-north-1"]?.country, "Sweden")
     }
 
     func testRejectsUntrustedHostsAndMissingCredentials() {
-        for field in [".run.app", ".on.aws", "sessionToken", "identityToken"] {
+        for field in [".run.app", ".on.aws", "secretAccessKey", "serviceAccount", "privateKey"] {
             let invalid = profile.replacingOccurrences(of: field, with: "invalid")
             XCTAssertThrowsError(try MobileProfile.decode(Data(invalid.utf8)))
         }

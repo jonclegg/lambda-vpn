@@ -26,7 +26,7 @@ location and keeps credentials in the device Keychain.
 
 The extension requests both default routes, uses 1.1.1.1 for DNS and
 forwards IPv4 through the existing Go stack. The exits do not provide IPv6.
-There is no kill switch. On failure or credential expiry the VPN can stop
+There is no kill switch. On connection failure the VPN can stop
 and normal network routing resumes. The same [cloud rates](../README.md)
 apply as on Mac, including idle time while connected.
 
@@ -36,4 +36,4 @@ Run `python3 -m unittest ios.test_export` and `go test ./...` from the root.
 From this directory run `xcodebuild -scheme LambdaVPN -destination 'platform=iOS Simulator,name=iPhone 17' test`.
 For device testing, compare public IP before, during and after each provider,
 check DNS and IPv6 routing, switch between Wi-Fi and cellular and verify
-disconnect and expiration. Live connections use billable cloud resources.
+disconnect and reconnection. Live connections use billable cloud resources.
