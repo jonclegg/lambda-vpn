@@ -112,3 +112,8 @@ rates apply while connected. Local builds and offline tests cost $0.
 Returning to Lambda VPN now checks the existing connection without putting
 the button back into setup mode. Install the updated app to get this change.
 No credential transfer, cloud changes or additional charges are required.
+
+The iOS app adds a power button, animated connection progress, a status
+indicator and flags for the nine built-in countries. Reduce Motion turns
+off the moving waves, rotating ring and selection ripple. Install the app
+update to use the new screen. Cloud usage and rates are unchanged.
