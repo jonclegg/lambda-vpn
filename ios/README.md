@@ -48,3 +48,13 @@ at the top of Control Center for additional indicators. See
 For a device regression check, return from another app repeatedly while
 connected. Disconnect should stay available without a Preparing message.
 Then disconnect in system settings and return. The app should show Connect.
+
+## Regional map
+
+Tap a nearby marker or the country name to change locations while disconnected.
+The map shows representative cloud region centers. It does not use device
+location or contact a mapping service. Custom regions without a known center
+show the region identifier and remain selectable in the list.
+
+The bundled coastline coordinates come from the public domain
+[Natural Earth 1:110m land dataset](https://www.naturalearthdata.com/downloads/110m-physical-vectors/110m-land/).

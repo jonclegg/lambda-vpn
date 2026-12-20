@@ -66,39 +66,58 @@ struct ConnectionView: View {
         }
     }
 
+    @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.verticalSizeClass) private var heightClass
+    @State private var choosingLocation = false
+    private var locked: Bool { active || busy }
+    private var connected: Bool { status == .connected }
+    private var ink: Color { Color(red: 0.10, green: 0.20, blue: 0.29) }
+    private var paper: Color { scheme == .dark ? Color(red: 0.08, green: 0.13, blue: 0.17) :
+        Color(red: 1, green: 0.995, blue: 0.975) }
+    private var motion: Animation? { reduceMotion ? nil : .easeInOut(duration: 0.26) }
+
     var body: some View {
-        ZStack {
-            Color(uiColor: .systemBackground).ignoresSafeArea()
-            ScrollView {
-                VStack(spacing: 0) {
+        GeometryReader { geometry in
+            let landscape = heightClass == .compact
+            let layout = landscape ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+            layout {
+                ZStack(alignment: .top) {
                     if let selection {
-                        controls(selection)
-                    } else if active {
-                        Button("Disconnect") { manager?.connection.stopVPNTunnel() }
+                        RegionalMap(region: region, choices: countries(selection.provider).map(\.key),
+                                    connected: connected, locked: locked, select: choose)
+                            .padding(.bottom, landscape ? 0 : -38)
+                            .ignoresSafeArea(edges: .top)
                     }
-                    VStack(spacing: 16) {
-                        if let message {
-                            Label(message, systemImage: "exclamationmark.triangle")
-                                .foregroundStyle(.red)
-                        }
-                        #if !targetEnvironment(simulator)
-                        if !preferences.loaded && !preferences.loading && !busy && message != nil {
-                            Button("Retry loading VPN settings") { Task { await reload() } }
-                        }
-                        #endif
-                        if let selection {
-                            locationPicker(selection)
-                        }
-                    }
-                    .padding(.horizontal, 20)
-                    .padding(.top, 22)
-                    .frame(maxWidth: 620)
+                    Text("Lambda VPN").font(.headline).padding(.top, 12)
+                        .shadow(color: scheme == .dark ? .black : .white, radius: 3)
+                        .allowsHitTesting(false)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                ViewThatFits(in: .vertical) {
+                    panel.fixedSize(horizontal: false, vertical: true)
+                    ScrollView { panel }
+                }
+                .frame(maxWidth: landscape ? geometry.size.width * 0.5 : .infinity,
+                       maxHeight: landscape ? geometry.size.height : geometry.size.height * 0.68,
+                       alignment: .bottom)
+                .fixedSize(horizontal: false, vertical: !landscape)
+                .background(paper, in: UnevenRoundedRectangle(topLeadingRadius: 32, topTrailingRadius: 32))
+                .background(alignment: .bottom) {
+                    paper.frame(height: geometry.safeAreaInsets.bottom + 1)
+                        .offset(y: geometry.safeAreaInsets.bottom)
+                }
+                .shadow(color: .black.opacity(0.06), radius: 12, y: -4)
             }
-            .background(alignment: .top) {
-                Color(red: 0.035, green: 0.08, blue: 0.19)
-                    .frame(height: 500).offset(y: -500)
+            .foregroundStyle(scheme == .dark ? .white : ink)
+            .background((scheme == .dark ? Color(red: 0.06, green: 0.13, blue: 0.19) :
+                Color(red: 0.83, green: 0.89, blue: 0.93)).ignoresSafeArea())
+            .sheet(isPresented: $choosingLocation) { locationPicker }
+            .onChange(of: locked) { if locked { choosingLocation = false } }
+            .sensoryFeedback(.selection, trigger: region) { previous, _ in
+                !previous.isEmpty && !locked && phase == .active
             }
+            .sensoryFeedback(.success, trigger: connected) { _, current in current && phase == .active }
             .task(id: phase) {
                 if phase == .active && !busy { await reload() }
             }
@@ -121,7 +140,6 @@ struct ConnectionView: View {
         }
     }
 
-    private var motion: Animation? { reduceMotion ? nil : .snappy(duration: 0.32) }
 
     private func flag(_ country: String) -> String {
         let flags = ["Australia": "🇦🇺", "Canada": "🇨🇦", "France": "🇫🇷", "Germany": "🇩🇪",
@@ -130,116 +148,126 @@ struct ConnectionView: View {
         return flags[country] ?? "🌐"
     }
 
-    private func locationPicker(_ exit: Location) -> some View {
-        let providers = Set(locations.values.map(\.provider)).sorted()
-        return VStack(alignment: .leading, spacing: 12) {
-            if providers.count > 1 {
-                Picker("Provider", selection: Binding(get: { exit.provider }, set: { provider in
-                    let choices = countries(provider)
-                    region = choices.first { $0.value.country == exit.country }?.key ?? choices.first!.key
-                })) {
-                    ForEach(providers, id: \.self) { Text($0) }
-                }
-                .pickerStyle(.segmented)
-            }
-            Text("Locations").font(.headline).padding(.top, 6)
-            VStack(spacing: 3) {
-                ForEach(countries(exit.provider), id: \.key) { key, location in
-                    let selected = region == key
-                    Button { region = key } label: {
-                        HStack(spacing: 14) {
-                            Text(flag(location.country)).font(.title2).accessibilityHidden(true)
-                            Text(location.country).fontWeight(selected ? .semibold : .regular)
-                            Spacer()
-                            Image(systemName: "checkmark.circle.fill")
-                                .foregroundStyle(.blue)
-                                .scaleEffect(selected || reduceMotion ? 1 : 0.5)
-                                .opacity(selected ? 1 : 0)
-                                .accessibilityHidden(true)
-                        }
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: 49)
-                        .background(.blue.opacity(selected ? 0.11 : 0), in: RoundedRectangle(cornerRadius: 15))
-                        .contentShape(Rectangle())
+    private func choose(_ key: String) {
+        guard !locked else { return }
+        choosingLocation = false
+        withAnimation(motion) { region = key }
+    }
+
+    private var locationPicker: some View {
+        NavigationStack {
+            List(countries(selection?.provider ?? ""), id: \.key) { key, location in
+                Button { choose(key) } label: {
+                    HStack(spacing: 12) {
+                        Text(flag(location.country)).font(.title2).accessibilityHidden(true)
+                        Text(location.country).foregroundStyle(.primary)
+                        Spacer()
+                        if key == region { Image(systemName: "checkmark") }
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(selected ? .isSelected : [])
-                    .animation(motion, value: selected)
+                    .frame(minHeight: 40)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(key == region ? .isSelected : [])
+            }
+            .navigationTitle("Exit location")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { choosingLocation = false }
                 }
             }
         }
-        .disabled(active || busy)
-        .sensoryFeedback(.selection, trigger: region) { previous, _ in
-            !previous.isEmpty && !active && phase == .active
-        }
+        .presentationDetents([.fraction(0.78), .large])
+        .presentationDragIndicator(.visible)
     }
 
-    private func controls(_ exit: Location) -> some View {
-        let connected = status == .connected
-        let working = busy || status == .connecting || status == .reasserting || status == .disconnecting
-        let title = busy ? "Preparing…" : status == .disconnecting ? "Stopping…" : active ? "Disconnect" : "Connect"
-        return VStack(spacing: 4) {
-            ViewThatFits(in: .horizontal) {
+    private var panel: some View {
+        VStack(spacing: 15) {
+            if let message {
+                Label(message, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.red)
+                #if !targetEnvironment(simulator)
+                if !preferences.loaded && !preferences.loading && !busy {
+                    Button("Retry loading VPN settings") { Task { await reload() } }
+                }
+                #endif
+            }
+            if let selection {
                 HStack {
-                    Text("Lambda VPN").font(.title3.bold())
+                    Circle().fill(connected ? Color.green : .gray).frame(width: 9, height: 9)
+                    Text(statusText).contentTransition(.opacity)
                     Spacer()
-                    statusBadge
+                    if !textSize.isAccessibilitySize {
+                        Text("EXIT LOCATION").tracking(1.1).font(.caption2.monospaced().weight(.semibold))
+                    }
                 }
-                VStack { Text("Lambda VPN").font(.title3.bold()); statusBadge }
+                .animation(motion, value: statusText)
+                Button { choosingLocation = true } label: {
+                    HStack {
+                        Text(selection.country).font(.system(.largeTitle, design: .serif))
+                            .multilineTextAlignment(.leading)
+                            .contentTransition(.opacity)
+                        Spacer()
+                        Image(systemName: locked ? "lock" : "chevron.down").foregroundStyle(.secondary)
+                    }
+                    .frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .accessibilityHint("Choose an exit location")
+                .disabled(locked)
+                Divider()
+                let providers = Set(locations.values.map(\.provider)).sorted()
+                Menu {
+                    ForEach(providers, id: \.self) { provider in
+                        Button {
+                            let choices = countries(provider)
+                            if let target = choices.first(where: { $0.value.country == selection.country }) ?? choices.first {
+                                choose(target.key)
+                            }
+                        } label: {
+                            if selection.provider == provider { Label(provider, systemImage: "checkmark") }
+                            else { Text(provider) }
+                        }
+                    }
+                } label: {
+                    HStack {
+                        Text("Provider")
+                        Spacer()
+                        Text(selection.provider).bold()
+                        if !locked && providers.count > 1 {
+                            Image(systemName: "chevron.right").font(.subheadline).foregroundStyle(.secondary)
+                        }
+                    }
+                    .frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .disabled(locked || providers.count < 2)
+                #if !targetEnvironment(simulator)
+                if !active && credentials == nil {
+                    Text("This device needs \(selection.provider) access from your Mac.").font(.footnote)
+                }
+                #endif
             }
-            .padding(.horizontal, 22)
-            .padding(.top, 10)
-            .frame(maxWidth: 660)
-            ConnectionButton(connected: connected, working: working, actionTitle: title, region: region) {
-                if active { manager?.connection.stopVPNTunnel() }
-                else { Task { await connect() } }
+            if selection != nil || active {
+                Button {
+                    if active { manager?.connection.stopVPNTunnel() }
+                    else { Task { await connect() } }
+                } label: {
+                    Text(active ? "Disconnect" : "Connect")
+                        .font(.headline).frame(maxWidth: .infinity, minHeight: 54)
+                        .foregroundStyle(scheme == .dark ? ink : .white)
+                        .background(scheme == .dark ? .white : ink, in: Capsule())
+                }
+                .disabled(busy || status == .disconnecting || (!active && (credentials == nil || !preferences.loaded)))
+                #if targetEnvironment(simulator)
+                Text("VPN connections require a physical device.").font(.caption).multilineTextAlignment(.center)
+                #endif
             }
-            .disabled(busy || status == .disconnecting || (!active && (credentials == nil || !preferences.loaded)))
-            HStack(spacing: 9) {
-                Text(flag(exit.country)).accessibilityHidden(true)
-                Text(exit.country).fontWeight(.semibold)
-            }
-            .font(.title2)
-            .id(exit.country)
-            .transition(reduceMotion ? .identity : .opacity.combined(with: .offset(y: 5)))
-            Text(exit.provider + " · " + region)
-                .font(.subheadline)
-                .foregroundStyle(.white.opacity(0.75))
-                .contentTransition(.opacity)
-            #if targetEnvironment(simulator)
-            Text("VPN connections require a physical device.").font(.caption)
-            #else
-            if !active && credentials == nil {
-                Text("This device needs \(exit.provider) access from your Mac.").font(.footnote)
-            }
-            #endif
         }
-        .padding(.bottom, 26)
-        .foregroundStyle(.white)
-        .multilineTextAlignment(.center)
-        .background {
-            RadialGradient(colors: [connected ? Color(red: 0, green: 0.3, blue: 0.33) :
-                Color(red: 0.07, green: 0.21, blue: 0.46), Color(red: 0.035, green: 0.08, blue: 0.19)],
-                center: .center, startRadius: 12, endRadius: 240)
-                .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.24)],
-                                     startPoint: .top, endPoint: .bottom))
-                .background(Color(red: 0.035, green: 0.08, blue: 0.19))
-        }
-        .animation(motion, value: region)
-        .animation(motion, value: connected)
-        .sensoryFeedback(.success, trigger: connected) { _, current in current && phase == .active }
-    }
-
-    private var statusBadge: some View {
-        HStack(spacing: 7) {
-            Circle().fill(status == .connected ? Color.mint : .white.opacity(0.65))
-                .frame(width: 8, height: 8)
-            Text(statusText).font(.subheadline.weight(.medium))
-                .contentTransition(.opacity)
-        }
-        .padding(.horizontal, 12).padding(.vertical, 8)
-        .background(.white.opacity(0.10), in: Capsule())
-        .animation(motion, value: statusText)
+        .buttonStyle(.plain)
+        .frame(maxWidth: 560)
+        .padding(.horizontal, 25)
+        .padding(.top, 26)
+        .padding(.bottom, 12)
+        .frame(maxWidth: .infinity)
     }
 
     private func updateStatus() {

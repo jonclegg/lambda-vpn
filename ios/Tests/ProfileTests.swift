@@ -110,3 +110,26 @@ final class VPNPreferencesTests: XCTestCase {
         XCTAssertTrue(preferences.loaded)
     }
 }
+
+final class RegionalMapTests: XCTestCase {
+    func testCoastlineAndRegionalProjection() {
+        XCTAssertFalse(RegionalMap.coastline.isEmpty)
+        let size = CGSize(width: 393, height: 550)
+        for center in ExitRegion.centers.values {
+            XCTAssertEqual(center.point(for: center, in: size), CGPoint(x: 196.5, y: 275))
+        }
+        let stockholm = ExitRegion.centers["eu-north-1"]!
+        let london = stockholm.point(for: ExitRegion.centers["eu-west-2"]!, in: size)
+        XCTAssertLessThan(london.x, size.width / 2)
+        XCTAssertGreaterThan(london.y, size.height / 2)
+    }
+
+    func testBothProvidersShareRegionalCenters() {
+        let groups = Dictionary(grouping: ExitRegion.centers.values, by: \.name)
+        XCTAssertEqual(groups.count, 9)
+        for pair in groups.values {
+            XCTAssertEqual(pair.count, 2)
+            XCTAssertEqual(pair.first, pair.last)
+        }
+    }
+}

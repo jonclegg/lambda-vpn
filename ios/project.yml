@@ -66,10 +66,21 @@ targets:
       CODE_SIGN_ENTITLEMENTS: ""
     dependencies:
       - target: LambdaVPN
+  MapTests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: com.jonclegg.LambdaVPN.MapTests
+      GENERATE_INFOPLIST_FILE: YES
+      CODE_SIGN_ENTITLEMENTS: ""
+      TEST_TARGET_NAME: LambdaVPN
+    dependencies:
+      - target: LambdaVPN
 schemes:
   LambdaVPN:
     build:
       targets:
         LambdaVPN: all
     test:
-      targets: [ProfileTests]
+      targets: [ProfileTests, MapTests]

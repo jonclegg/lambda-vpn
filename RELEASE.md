@@ -113,7 +113,7 @@ Returning to Lambda VPN now checks the existing connection without putting
 the button back into setup mode. Install the updated app to get this change.
 No credential transfer, cloud changes or additional charges are required.
 
-The iOS app adds a power button, animated connection progress, a status
-indicator and flags for the nine built-in countries. Reduce Motion turns
-off the moving waves, rotating ring and selection ripple. Install the app
-update to use the new screen. Cloud usage and rates are unchanged.
+The new iOS screen shows an offline regional map. Tap a nearby marker
+or the country name to select a location. The marker turns green when
+iOS reports a connection. Reduce Motion disables map transitions. Install
+the app update to use this screen. Cloud usage and rates are unchanged.
