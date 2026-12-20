@@ -1,26 +1,28 @@
-# Export a phone profile
+# Send VPN access to a paired device
 
 Use the Mac account that ran [setup](../docs/setup.md). The exporter reads
 `~/Library/Application Support/Lambda VPN/config.json` and uses the signed-in
 command-line tools on your PATH. It does not need administrator access.
 
 From the repository root, choose one command. Replace the example role ARN
-with your own. To include both providers, add `--google` to the AWS command.
+with your own and DEVICE with the identifier from `xcrun devicectl list devices`.
+Install the development build first. To include both providers, add `--google` to the AWS command.
 
 ```sh
-python3 ios/export.py --aws-role arn:aws:iam::123456789012:role/mobile-vpn ~/lambda-vpn.json
-python3 ios/export.py --google ~/lambda-vpn.json
+python3 ios/export.py --aws-role arn:aws:iam::123456789012:role/mobile-vpn --device DEVICE
+python3 ios/export.py --google --device DEVICE
 ```
 
-Transfer the file privately to your iPhone, for example with AirDrop. Import
-it into Lambda VPN from Files. Delete the file from both devices and clear
-Recently Deleted. Anyone with the file can use its credentials. Avoid shared
-folders, synced drives, source control and chat. The exporter creates a new
-owner-only file and refuses to overwrite an existing file.
+The command sends credentials to the development app’s private temporary
+directory over the paired connection and removes the temporary Mac copy.
+Bring Lambda VPN to the foreground. It removes the transfer file, checks
+each endpoint against the built-in list, then stores access in Keychain.
+There is no Files picker. The transfer replaces all existing access, so
+include both providers together if you use both. If you changed the bundle
+identifier, update it in export.py too.
 
-Disconnect and repeat the export and import before the selected credentials
-expire. The tunnel stops at the selected expiry. A new
-connection requires a fresh profile.
+Disconnect and repeat before access expires. At expiration the tunnel
+stops and normal network routing resumes.
 
 ## AWS
 

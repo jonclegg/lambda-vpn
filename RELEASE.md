@@ -104,7 +104,8 @@ No installation, cloud changes or added cost.
 # 2026-12-20 · [PR #14](https://github.com/jonclegg/lambda-vpn/pull/14)
 
 The new iOS 17+ app connects iPhone and iPad to existing AWS and Google
-Cloud exits. [Build and sign the app](ios/README.md), then export and
-privately transfer a fresh profile for each credential lifetime. AWS needs
+Cloud exits. [Build and sign the app](ios/README.md), which includes
+the Mac's locations. Send access from the Mac to the paired device for
+each credential lifetime. No file selection is needed. AWS needs
 an assumable role. There is no new service to run. Existing compute and data
 rates apply while connected. Local builds and offline tests cost $0.

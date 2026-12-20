@@ -1,6 +1,5 @@
 import NetworkExtension
 import SwiftUI
-import UniformTypeIdentifiers
 
 @main
 struct LambdaVPN: App {
@@ -17,8 +16,12 @@ struct ConnectionView: View {
     @State private var status = NEVPNStatus.invalid
     @State private var busy = false
     @State private var preferencesLoaded = false
-    @State private var pendingImport: URL?
-    @State private var importing = false
+    @State private var locations: [String: Location] = [:]
+    private var selection: Location? { locations[region] }
+    private var credentials: MobileExit? {
+        guard let exit = profile?.exits[region], exit.url == selection?.url else { return nil }
+        return exit
+    }
     @State private var message: String?
 
     private var providerIdentifier: String { Bundle.main.bundleIdentifier! + ".Tunnel" }
@@ -49,58 +52,45 @@ struct ConnectionView: View {
                     Button("Retry loading VPN settings") { Task { await reload() } }
                 }
                 #endif
-                if let profile {
+                if let selection {
                     TimelineView(.periodic(from: .now, by: 1)) { clock in
-                        controls(profile.exits[region], now: clock.date)
+                        controls(selection, now: clock.date)
                     }
                     .listRowBackground(Color.clear)
-                    ForEach(Set(profile.exits.values.map(\.provider)).sorted(), id: \.self) { provider in
-                        Section(provider) {
-                            ForEach(locations(profile, provider: provider), id: \.key) { key, exit in
-                                Button { region = key } label: {
-                                    HStack {
-                                        VStack(alignment: .leading) {
-                                            Text(exit.country).foregroundStyle(.primary)
-                                            Text(key).font(.caption).foregroundStyle(.secondary)
-                                        }
-                                        Spacer()
-                                        if region == key {
-                                            Image(systemName: "checkmark.circle.fill").foregroundStyle(.tint)
-                                        }
-                                    }
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityAddTraits(region == key ? .isSelected : [])
-                            }
+                    let providers = Set(locations.values.map(\.provider)).sorted()
+                    if providers.count > 1 {
+                        Picker("Provider", selection: Binding(get: { selection.provider }, set: { provider in
+                            let choices = countries(provider)
+                            region = choices.first { $0.value.country == selection.country }?.key
+                                ?? choices.first!.key
+                        })) {
+                            ForEach(providers, id: \.self) { Text($0) }
                         }
-                        .disabled(busy || active)
+                        .pickerStyle(.segmented)
+                        .disabled(active || busy)
                     }
-                } else {
-                    ContentUnavailableView("Add your locations", systemImage: "globe.americas.fill",
-                        description: Text("Export a mobile profile on your Mac, then import the JSON file here."))
-                        .listRowBackground(Color.clear)
-                    if active {
-                        Button("Disconnect") { manager?.connection.stopVPNTunnel() }
+                    Section("Location") {
+                        ForEach(countries(selection.provider), id: \.key) { key, location in
+                            Button { region = key } label: {
+                                HStack {
+                                    Text(location.country)
+                                    Spacer()
+                                    if region == key {
+                                        Image(systemName: "checkmark.circle.fill").foregroundStyle(.tint)
+                                    }
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(region == key ? .isSelected : [])
+                        }
                     }
-                }
-                Section {
-                    Button { importing = true } label: {
-                        Label(profile == nil ? "Import profile" : "Replace profile", systemImage: "square.and.arrow.down")
-                    }
-                    .disabled(busy || active)
-                } footer: {
-                    Text("Profiles contain sensitive credentials. Delete the file after import. Disconnect when finished to stop cloud charges.")
+                    .disabled(active || busy)
+                } else if active {
+                    Button("Disconnect") { manager?.connection.stopVPNTunnel() }
                 }
             }
             .navigationTitle("Lambda VPN")
-            .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
-                do {
-                    pendingImport = try result.get()
-                    importWhenReady()
-                } catch { message = error.localizedDescription }
-            }
-            .onChange(of: busy) { importWhenReady() }
             .task(id: phase) {
                 if phase == .active && !busy { await reload() }
             }
@@ -122,42 +112,20 @@ struct ConnectionView: View {
         }
     }
 
-    private func importWhenReady() {
-        guard !busy, let url = pendingImport else { return }
-        pendingImport = nil
-        guard !active else {
-            message = "Disconnect before replacing your profile."
-            return
-        }
-        do {
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            let data = try Data(contentsOf: url)
-            let candidate = try MobileProfile.decode(data)
-            guard candidate.exits.values.contains(where: { $0.expires > Date() }) else {
-                message = "This profile has expired. Export a new one on your Mac."
-                return
-            }
-            try ProfileStore.save(data)
-            selectProfile(candidate)
-            message = nil
-        } catch { message = error.localizedDescription }
-    }
-
-    private func locations(_ profile: MobileProfile, provider: String) -> [(key: String, value: MobileExit)] {
-        profile.exits.filter { $0.value.provider == provider }.sorted {
+    private func countries(_ provider: String) -> [(key: String, value: Location)] {
+        locations.filter { $0.value.provider == provider }.sorted {
             ($0.value.country, $0.key) < ($1.value.country, $1.key)
         }
     }
 
-    private func controls(_ exit: MobileExit?, now: Date) -> some View {
-        let expired = (exit?.expires ?? .distantPast) <= now
+    private func controls(_ exit: Location, now: Date) -> some View {
+        let expired = (credentials?.expires ?? .distantPast) <= now
         return VStack(spacing: 12) {
             Image(systemName: status == .connected ? "checkmark.shield.fill" : "shield")
                 .font(.system(size: 54))
                 .foregroundStyle(status == .connected ? Color.green : Color.secondary)
             Text(statusText).font(.title2.bold())
-            if let exit { Text("\(exit.country) · \(exit.provider)").foregroundStyle(.secondary) }
+            Text("\(exit.country) · \(exit.provider)").foregroundStyle(.secondary)
             Button {
                 if active { manager?.connection.stopVPNTunnel() }
                 else { Task { await connect() } }
@@ -167,22 +135,14 @@ struct ConnectionView: View {
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
             .disabled(busy || status == .disconnecting || (!active && (expired || !preferencesLoaded)))
-            if expired {
-                Text("Credentials expired. Import a new profile to reconnect.").foregroundStyle(.orange)
-            } else if let exit {
-                Text("Credentials expire \(exit.expires.formatted(date: .abbreviated, time: .shortened))")
+            #if !targetEnvironment(simulator)
+            if !active && expired {
+                Text("This device needs \(exit.provider) access from your Mac.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
+            #endif
         }
         .multilineTextAlignment(.center)
-    }
-
-    private func selectProfile(_ candidate: MobileProfile) {
-        profile = candidate
-        if !active && (candidate.exits[region]?.expires ?? .distantPast) <= Date() {
-            region = candidate.exits.filter { $0.value.expires > Date() }.keys.sorted().first
-                ?? candidate.exits.keys.sorted().first ?? ""
-        }
     }
 
     private func updateStatus() {
@@ -209,12 +169,20 @@ struct ConnectionView: View {
         } catch { message = error.localizedDescription }
         #endif
         do {
-            if let data = try ProfileStore.load() { selectProfile(try MobileProfile.decode(data)) }
+            locations = try Location.bundled()
+            if !active && selection == nil {
+                region = locations["eu-north-1"] != nil ? "eu-north-1" : locations.keys.sorted().first!
+            }
+            let transfer = FileManager.default.temporaryDirectory.appending(path: "access.json")
+            if FileManager.default.fileExists(atPath: transfer.path) {
+                try ProfileStore.receive(from: transfer, locations: locations)
+            }
+            profile = try ProfileStore.load().map(MobileProfile.decode)
         } catch { message = error.localizedDescription }
     }
 
     private func connect() async {
-        guard preferencesLoaded, !busy, !active, let exit = profile?.exits[region], exit.expires > Date() else { return }
+        guard preferencesLoaded, !busy, !active, let exit = credentials, exit.expires > Date() else { return }
         busy = true
         defer { busy = false }
         message = nil

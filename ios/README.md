@@ -1,7 +1,10 @@
 # Lambda VPN for iPhone and iPad
 
 Requires iOS 17 or later. Build on an Apple Silicon Mac with Xcode, XcodeGen
-and the Go version in [go.mod](../go.mod). Run from the repository root.
+and the Go version in [go.mod](../go.mod). First configure your exits with
+[Mac setup](../docs/setup.md). Each build embeds the configured countries,
+regions, providers and service URLs. Rebuild after changing locations.
+Run from the repository root.
 
 ```sh
 cd ios
@@ -15,10 +18,10 @@ and VPN.entitlements before generation. Both targets need Network Extensions
 (packet tunnel) and the same Keychain access group. Use a physical device
 for connections. Simulator supports profile tests only.
 
-[Export a profile](export.md) on the Mac, import it in the app and choose
-a country. Tap Connect and approve the system VPN configuration. Check the
+The app opens with the locations already listed. [Send access](export.md)
+from the Mac to the paired device, then choose a provider and country. Tap Connect and approve the system VPN configuration. Check the
 public IP and DNS on the device before relying on the tunnel. Disconnect
-before changing locations or replacing the profile. The app remembers the
+before changing locations or refreshing access. The app remembers the
 location and keeps credentials in the device Keychain.
 
 The extension requests both default routes, uses 1.1.1.1 for DNS and

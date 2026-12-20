@@ -1,10 +1,19 @@
 import Foundation
 import Security
 
-struct MobileExit: Codable {
+struct Location: Decodable {
     let country, provider, url: String
-    let expires: Date
-    let accessKeyId, secretAccessKey, sessionToken, googleKey, identityToken: String?
+
+    static func bundled() throws -> [String: Location] {
+        guard let file = Bundle.main.url(forResource: "Locations", withExtension: "json") else {
+            throw CocoaError(.fileNoSuchFile)
+        }
+        let locations = try JSONDecoder().decode([String: Location].self, from: Data(contentsOf: file))
+        guard !locations.isEmpty, locations.allSatisfy({ $1.valid(region: $0) }) else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        return locations
+    }
 
     func valid(region: String) -> Bool {
         guard !country.isEmpty else { return false }
@@ -13,15 +22,27 @@ struct MobileExit: Codable {
             return region.wholeMatch(of: /[a-z]{2}-[a-z]+-[0-9]+/) != nil
                 && url.wholeMatch(of: /https:\/\/[a-z0-9]+\.lambda-url\.[a-z0-9-]+\.on\.aws\//) != nil
                 && url.hasSuffix(".lambda-url.\(region).on.aws/")
-                && [accessKeyId, secretAccessKey, sessionToken].allSatisfy { $0?.isEmpty == false }
         case "Google Cloud":
             return region.wholeMatch(of: /[a-z]+-[a-z]+[0-9]+/) != nil
                 && url.wholeMatch(of: /https:\/\/[a-z][a-z0-9-]*-[0-9]+\.[a-z0-9-]+\.run\.app/) != nil
                 && url.hasSuffix(".\(region).run.app")
-                && googleKey?.wholeMatch(of: /[A-Za-z0-9_+=\/-]{32,256}/) != nil
-                && identityToken?.isEmpty == false
         default: return false
         }
+    }
+}
+
+struct MobileExit: Codable {
+    let country, provider, url: String
+    let expires: Date
+    let accessKeyId, secretAccessKey, sessionToken, googleKey, identityToken: String?
+
+    func valid(region: String) -> Bool {
+        guard Location(country: country, provider: provider, url: url).valid(region: region) else { return false }
+        if provider == "AWS" {
+            return [accessKeyId, secretAccessKey, sessionToken].allSatisfy { $0?.isEmpty == false }
+        }
+        return googleKey?.wholeMatch(of: /[A-Za-z0-9_+=\/-]{32,256}/) != nil
+            && identityToken?.isEmpty == false
     }
 }
 
@@ -45,6 +66,16 @@ enum ProfileStore {
          kSecAttrService as String: "Lambda VPN",
          kSecAttrAccount as String: "profile",
          kSecAttrAccessGroup as String: Bundle.main.object(forInfoDictionaryKey: "ProfileGroup") as! String]
+    }
+
+    static func receive(from file: URL, locations: [String: Location]) throws {
+        let data = try Data(contentsOf: file)
+        try FileManager.default.removeItem(at: file)
+        let profile = try MobileProfile.decode(data)
+        guard profile.exits.allSatisfy({ locations[$0]?.url == $1.url && $1.expires > Date() }) else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        try save(data)
     }
 
     static func save(_ data: Data) throws {

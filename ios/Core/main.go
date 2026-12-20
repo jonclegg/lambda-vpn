@@ -63,7 +63,7 @@ func (d *device) run(data []byte, region string) error {
 	}
 
 	if !location.Expires.After(time.Now()) {
-		return errors.New("Import a fresh VPN profile.")
+		return errors.New("Refresh VPN access from your Mac.")
 	}
 	configuration := session.Config{Region: region, URL: location.URL, Drain: 65 * time.Second}
 	switch location.Provider {

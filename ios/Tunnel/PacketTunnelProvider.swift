@@ -36,7 +36,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                       let data = try ProfileStore.load(),
                       let exit = try MobileProfile.decode(data).exits[region], exit.expires > Date() else {
                     throw NSError(domain: "LambdaVPN", code: 1, userInfo: [
-                        NSLocalizedDescriptionKey: "Import a fresh profile and select a location."])
+                        NSLocalizedDescriptionKey: "Set up access from your Mac for this location."])
                 }
                 let encoder = JSONEncoder()
                 encoder.dateEncodingStrategy = .iso8601

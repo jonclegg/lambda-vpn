@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import tempfile
 
 
 def expiration(date):
@@ -91,13 +92,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--aws-role", help="Role ARN for the AWS exits")
     parser.add_argument("--google", action="store_true", help="Include Google Cloud exits")
-    parser.add_argument("output", type=Path)
+    parser.add_argument("--device", required=True, help="Paired iPhone or iPad identifier")
     arguments = parser.parse_args()
     path = Path.home() / "Library/Application Support/Lambda VPN/config.json"
     config = json.loads(path.read_text())
     profile = export(config, arguments.aws_role, arguments.google)
-    save(arguments.output, profile)
-    print("Transfer privately and delete both copies after import. The file contains sign-in secrets.")
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "access.json"
+        save(path, profile)
+        subprocess.run(["xcrun", "devicectl", "device", "copy", "to", "--device", arguments.device,
+                        "--domain-type", "appDataContainer", "--domain-identifier", "com.jonclegg.LambdaVPN",
+                        "--source", str(path), "--destination", "tmp/access.json"], check=True)
+    print("Open Lambda VPN on the device to finish saving access in Keychain.")
 
 
 if __name__ == "__main__":
