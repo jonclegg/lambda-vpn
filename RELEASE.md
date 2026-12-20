@@ -122,3 +122,9 @@ The iOS Connect button now stays at full contrast during setup. Cancel
 remains available until the tunnel connects. Reconnecting to the same
 enabled exit reuses its saved settings. Install the update to get the
 change. No cloud changes or additional charges are required.
+
+# 2026-12-20 · [PR #15](https://github.com/jonclegg/lambda-vpn/pull/15)
+
+The README shows the iPhone map, explains how to install and provision
+the iOS app, and distinguishes Mac firewall protection from iOS behavior.
+No app update, cloud changes or added cost.
