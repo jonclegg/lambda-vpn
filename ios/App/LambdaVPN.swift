@@ -14,16 +14,23 @@ final class VPNPreferences {
     var manager: NETunnelProviderManager?
     private(set) var loaded = false
     private(set) var loading = false
+    private var changedDuringLoad = false
 
     func loadIfNeeded(_ load: () async throws -> NETunnelProviderManager?) async throws {
         guard !loaded, !loading else { return }
         loading = true
         defer { loading = false }
-        manager = try await load()
+        var candidate: NETunnelProviderManager?
+        repeat {
+            changedDuringLoad = false
+            candidate = try await load()
+        } while changedDuringLoad
+        manager = candidate
         loaded = true
     }
 
     func configurationChanged() {
+        changedDuringLoad = loading
         loaded = false
     }
 }
@@ -240,6 +247,10 @@ struct ConnectionView: View {
             try tunnel.connection.startVPNTunnel()
             updateStatus()
         } catch {
+            // Saving may have succeeded even if loading or starting the tunnel failed.
+            preferences.configurationChanged()
+            busy = false
+            await reload()
             message = error.localizedDescription
         }
     }

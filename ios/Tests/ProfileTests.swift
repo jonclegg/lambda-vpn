@@ -81,6 +81,22 @@ final class VPNPreferencesTests: XCTestCase {
         XCTAssertTrue(preferences.loaded)
     }
 
+    func testConfigurationChangeDuringLoadDiscardsStaleManager() async throws {
+        let preferences = VPNPreferences()
+        var attempts = 0
+        try await preferences.loadIfNeeded {
+            attempts += 1
+            if attempts == 1 {
+                preferences.configurationChanged()
+                return NETunnelProviderManager()
+            }
+            return nil
+        }
+        XCTAssertEqual(attempts, 2)
+        XCTAssertNil(preferences.manager)
+        XCTAssertTrue(preferences.loaded)
+    }
+
     func testRetryAfterLoadFailure() async throws {
         let preferences = VPNPreferences()
         do {
