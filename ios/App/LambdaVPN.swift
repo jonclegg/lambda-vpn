@@ -35,6 +35,58 @@ final class VPNPreferences {
     }
 }
 
+struct ConnectionState {
+    enum Startup { case idle, saving, cancelled, awaitingStatus }
+    private(set) var startup = Startup.idle
+    private(set) var status = NEVPNStatus.invalid
+
+    var saving: Bool { startup == .saving || startup == .cancelled }
+    var active: Bool { status != .invalid && status != .disconnected }
+    var actionTitle: String {
+        switch status {
+        case .connecting: return "Cancel"
+        case .disconnecting: return "Disconnecting…"
+        default: return active ? "Disconnect" : "Connect"
+        }
+    }
+
+    mutating func begin() {
+        startup = .saving
+        status = .connecting
+    }
+
+    mutating func cancelSave() {
+        startup = .cancelled
+        status = .disconnecting
+    }
+
+    mutating func started() {
+        startup = .awaitingStatus
+    }
+
+    mutating func finishStartup() {
+        startup = .idle
+    }
+
+    mutating func receive(_ value: NEVPNStatus) {
+        // The manager can still report its pre-start value when startVPNTunnel returns.
+        guard !saving else { return }
+        if startup == .awaitingStatus && (value == .invalid || value == .disconnected) { return }
+        startup = .idle
+        status = value
+    }
+}
+
+private struct ConnectionControlStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.986 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: configuration.isPressed)
+    }
+}
+
 struct ConnectionView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var phase
@@ -42,8 +94,9 @@ struct ConnectionView: View {
     @State private var profile: MobileProfile?
     @State private var preferences = VPNPreferences()
     private var manager: NETunnelProviderManager? { preferences.manager }
-    @State private var status = NEVPNStatus.invalid
-    @State private var busy = false
+    @State private var connectionState = ConnectionState()
+    private var status: NEVPNStatus { connectionState.status }
+    private var busy: Bool { connectionState.saving }
     @State private var locations: [String: Location] = [:]
     private var selection: Location? { locations[region] }
     private var credentials: MobileExit? {
@@ -53,9 +106,8 @@ struct ConnectionView: View {
     @State private var message: String?
 
     private var providerIdentifier: String { Bundle.main.bundleIdentifier! + ".Tunnel" }
-    private var active: Bool { status != .invalid && status != .disconnected }
+    private var active: Bool { connectionState.active }
     private var statusText: String {
-        if busy { return "Preparing VPN…" }
         switch status {
         case .connected: return "Connected"
         case .connecting: return "Connecting…"
@@ -118,6 +170,14 @@ struct ConnectionView: View {
                 !previous.isEmpty && !locked && phase == .active
             }
             .sensoryFeedback(.success, trigger: connected) { _, current in current && phase == .active }
+            .task(id: connectionState.startup) {
+                guard connectionState.startup == .awaitingStatus else { return }
+                // Reconcile a missing notification without delaying normal status updates.
+                do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                guard !Task.isCancelled, connectionState.startup == .awaitingStatus else { return }
+                connectionState.finishStartup()
+                updateStatus()
+            }
             .task(id: phase) {
                 if phase == .active && !busy { await reload() }
             }
@@ -194,7 +254,8 @@ struct ConnectionView: View {
             }
             if let selection {
                 HStack {
-                    Circle().fill(connected ? Color.green : .gray).frame(width: 9, height: 9)
+                    Circle().fill(connected ? Color.green : status == .connecting ? .orange : .gray)
+                        .frame(width: 9, height: 9)
                     Text(statusText).contentTransition(.opacity)
                     Spacer()
                     if !textSize.isAccessibilitySize {
@@ -208,7 +269,10 @@ struct ConnectionView: View {
                             .multilineTextAlignment(.leading)
                             .contentTransition(.opacity)
                         Spacer()
-                        Image(systemName: locked ? "lock" : "chevron.down").foregroundStyle(.secondary)
+                        Image(systemName: locked ? "lock" : "chevron.down")
+                            .frame(width: 20, height: 22).foregroundStyle(.secondary)
+                            .contentTransition(.opacity)
+                            .animation(motion, value: locked)
                     }
                     .frame(minHeight: 44).contentShape(Rectangle())
                 }
@@ -234,8 +298,9 @@ struct ConnectionView: View {
                         Text("Provider")
                         Spacer()
                         Text(selection.provider).bold()
-                        if !locked && providers.count > 1 {
+                        if providers.count > 1 {
                             Image(systemName: "chevron.right").font(.subheadline).foregroundStyle(.secondary)
+                                .opacity(locked ? 0 : 1).animation(motion, value: locked)
                         }
                     }
                     .frame(minHeight: 44).contentShape(Rectangle())
@@ -249,16 +314,28 @@ struct ConnectionView: View {
                 #endif
             }
             if selection != nil || active {
+                let unavailable = !active && (credentials == nil || !preferences.loaded)
                 Button {
-                    if active { manager?.connection.stopVPNTunnel() }
-                    else { Task { await connect() } }
+                    if busy {
+                        connectionState.cancelSave()
+                    } else if active {
+                        connectionState.finishStartup()
+                        manager?.connection.stopVPNTunnel()
+                        updateStatus()
+                    } else {
+                        Task { await connect() }
+                    }
                 } label: {
-                    Text(active ? "Disconnect" : "Connect")
+                    Text(connectionState.actionTitle)
                         .font(.headline).frame(maxWidth: .infinity, minHeight: 54)
+                        .contentTransition(.opacity)
+                        .animation(motion, value: connectionState.actionTitle)
                         .foregroundStyle(scheme == .dark ? ink : .white)
                         .background(scheme == .dark ? .white : ink, in: Capsule())
+                        .opacity(unavailable ? 0.45 : 1)
                 }
-                .disabled(busy || status == .disconnecting || (!active && (credentials == nil || !preferences.loaded)))
+                .buttonStyle(ConnectionControlStyle())
+                .disabled(status == .disconnecting || unavailable)
                 #if targetEnvironment(simulator)
                 Text("VPN connections require a physical device.").font(.caption).multilineTextAlignment(.center)
                 #endif
@@ -274,7 +351,7 @@ struct ConnectionView: View {
 
     private func updateStatus() {
         let unexpected = active && status != .disconnecting
-        status = manager?.connection.status ?? .invalid
+        connectionState.receive(manager?.connection.status ?? .invalid)
         if unexpected && status == .disconnected, let connection = manager?.connection {
             connection.fetchLastDisconnectError { error in
                 guard let error else { return }
@@ -337,29 +414,40 @@ struct ConnectionView: View {
 
     private func connect() async {
         guard preferences.loaded, !busy, !active, let exit = credentials else { return }
-        busy = true
-        defer { busy = false }
+        connectionState.begin()
         message = nil
         let tunnel = manager ?? NETunnelProviderManager()
-        let configuration = NETunnelProviderProtocol()
-        configuration.providerBundleIdentifier = providerIdentifier
-        configuration.providerConfiguration = ["region": region]
-        configuration.serverAddress = URL(string: exit.url)?.host
-        tunnel.localizedDescription = "Lambda VPN"
-        tunnel.protocolConfiguration = configuration
-        tunnel.isEnabled = true
+        let existing = tunnel.protocolConfiguration as? NETunnelProviderProtocol
+        let host = URL(string: exit.url)?.host
         do {
-            try await tunnel.saveToPreferences()
-            try await tunnel.loadFromPreferences()
-            preferences.manager = tunnel
+            if !tunnel.isEnabled || existing?.serverAddress != host ||
+                existing?.providerConfiguration?["region"] as? String != region {
+                let configuration = NETunnelProviderProtocol()
+                configuration.providerBundleIdentifier = providerIdentifier
+                configuration.providerConfiguration = ["region": region]
+                configuration.serverAddress = host
+                tunnel.localizedDescription = "Lambda VPN"
+                tunnel.protocolConfiguration = configuration
+                tunnel.isEnabled = true
+                try await tunnel.saveToPreferences()
+                try await tunnel.loadFromPreferences()
+                preferences.manager = tunnel
+            }
+            if connectionState.startup == .cancelled {
+                connectionState.finishStartup()
+                updateStatus()
+                return
+            }
             try tunnel.connection.startVPNTunnel()
+            connectionState.started()
             updateStatus()
         } catch {
-            // Saving may have succeeded even if loading or starting the tunnel failed.
+            let cancelled = connectionState.startup == .cancelled
+            connectionState.finishStartup()
+            connectionState.receive(.disconnected)
             preferences.configurationChanged()
-            busy = false
             await reload()
-            message = error.localizedDescription
+            if !cancelled { message = error.localizedDescription }
         }
     }
 }

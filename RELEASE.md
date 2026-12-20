@@ -117,3 +117,8 @@ The new iOS screen shows an offline regional map. Tap a nearby marker
 or the country name to select a location. The marker turns green when
 iOS reports a connection. Reduce Motion disables map transitions. Install
 the app update to use this screen. Cloud usage and rates are unchanged.
+
+The iOS Connect button now stays at full contrast during setup. Cancel
+remains available until the tunnel connects. Reconnecting to the same
+enabled exit reuses its saved settings. Install the update to get the
+change. No cloud changes or additional charges are required.

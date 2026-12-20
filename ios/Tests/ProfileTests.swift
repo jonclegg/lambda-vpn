@@ -133,3 +133,56 @@ final class RegionalMapTests: XCTestCase {
         }
     }
 }
+
+final class ConnectionStateTests: XCTestCase {
+    func testFastConnection() {
+        var state = ConnectionState()
+        state.begin()
+        state.started()
+        state.receive(.connected)
+        XCTAssertEqual(state.status, .connected)
+        XCTAssertEqual(state.actionTitle, "Disconnect")
+    }
+
+    func testSlowConnectionKeepsCancelAvailableAcrossSetup() {
+        var state = ConnectionState()
+        state.begin()
+        state.receive(.disconnected)
+        XCTAssertEqual(state.actionTitle, "Cancel")
+        state.started()
+        for value in [NEVPNStatus.invalid, .disconnected, .connecting] {
+            state.receive(value)
+            XCTAssertEqual(state.status, .connecting)
+            XCTAssertEqual(state.actionTitle, "Cancel")
+        }
+        state.receive(.connected)
+        XCTAssertEqual(state.actionTitle, "Disconnect")
+    }
+
+    func testRealDisconnectAfterConnectingIsImmediate() {
+        var state = ConnectionState()
+        state.begin()
+        state.started()
+        state.receive(.connecting)
+        state.receive(.disconnected)
+        XCTAssertEqual(state.actionTitle, "Connect")
+    }
+
+    func testMissingNotificationCanReconcile() {
+        var state = ConnectionState()
+        state.begin()
+        state.started()
+        state.finishStartup()
+        state.receive(.disconnected)
+        XCTAssertFalse(state.active)
+    }
+
+    func testCancelWhileSavingDoesNotStartTunnel() {
+        var state = ConnectionState()
+        state.begin()
+        state.cancelSave()
+        state.receive(.disconnected)
+        XCTAssertEqual(state.startup, .cancelled)
+        XCTAssertEqual(state.status, .disconnecting)
+    }
+}
