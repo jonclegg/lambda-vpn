@@ -1,3 +1,4 @@
+import NetworkExtension
 import XCTest
 @testable import LambdaVPN
 
@@ -56,5 +57,40 @@ final class ProfileTests: XCTestCase {
             let invalid = profile.replacingOccurrences(of: field, with: "invalid")
             XCTAssertThrowsError(try MobileProfile.decode(Data(invalid.utf8)))
         }
+    }
+}
+
+@MainActor
+final class VPNPreferencesTests: XCTestCase {
+    func testReturningToAppKeepsTheConnection() async throws {
+        let preferences = VPNPreferences()
+        let manager = NETunnelProviderManager()
+        try await preferences.loadIfNeeded { manager }
+        for _ in 0..<10 {
+            try await preferences.loadIfNeeded {
+                XCTFail("Resuming must not reload VPN preferences")
+                return nil
+            }
+            XCTAssertTrue(preferences.manager === manager)
+            XCTAssertTrue(preferences.loaded)
+            XCTAssertFalse(preferences.loading)
+        }
+        preferences.configurationChanged()
+        try await preferences.loadIfNeeded { nil }
+        XCTAssertNil(preferences.manager)
+        XCTAssertTrue(preferences.loaded)
+    }
+
+    func testRetryAfterLoadFailure() async throws {
+        let preferences = VPNPreferences()
+        do {
+            try await preferences.loadIfNeeded { throw CocoaError(.fileReadUnknown) }
+            XCTFail("Expected a load failure")
+        } catch {
+            XCTAssertFalse(preferences.loaded)
+            XCTAssertFalse(preferences.loading)
+        }
+        try await preferences.loadIfNeeded { nil }
+        XCTAssertTrue(preferences.loaded)
     }
 }

@@ -8,14 +8,34 @@ struct LambdaVPN: App {
     }
 }
 
+@MainActor
+@Observable
+final class VPNPreferences {
+    var manager: NETunnelProviderManager?
+    private(set) var loaded = false
+    private(set) var loading = false
+
+    func loadIfNeeded(_ load: () async throws -> NETunnelProviderManager?) async throws {
+        guard !loaded, !loading else { return }
+        loading = true
+        defer { loading = false }
+        manager = try await load()
+        loaded = true
+    }
+
+    func configurationChanged() {
+        loaded = false
+    }
+}
+
 struct ConnectionView: View {
     @Environment(\.scenePhase) private var phase
     @AppStorage("region") private var region = ""
     @State private var profile: MobileProfile?
-    @State private var manager: NETunnelProviderManager?
+    @State private var preferences = VPNPreferences()
+    private var manager: NETunnelProviderManager? { preferences.manager }
     @State private var status = NEVPNStatus.invalid
     @State private var busy = false
-    @State private var preferencesLoaded = false
     @State private var locations: [String: Location] = [:]
     private var selection: Location? { locations[region] }
     private var credentials: MobileExit? {
@@ -48,7 +68,7 @@ struct ConnectionView: View {
                 #if targetEnvironment(simulator)
                 Label("VPN connections require a physical device.", systemImage: "iphone")
                 #else
-                if !preferencesLoaded && !busy && message != nil {
+                if !preferences.loaded && !preferences.loading && !busy && message != nil {
                     Button("Retry loading VPN settings") { Task { await reload() } }
                 }
                 #endif
@@ -92,20 +112,15 @@ struct ConnectionView: View {
             .task(id: phase) {
                 if phase == .active && !busy { await reload() }
             }
+            .onReceive(NotificationCenter.default.publisher(for: .NEVPNConfigurationChange)) { _ in
+                guard !busy else { return }
+                preferences.configurationChanged()
+                if phase == .active { Task { await reload() } }
+            }
             .onReceive(NotificationCenter.default.publisher(for: .NEVPNStatusDidChange)) { notification in
-                guard let connection = notification.object as? NEVPNConnection,
+                guard phase == .active, let connection = notification.object as? NEVPNConnection,
                       connection === manager?.connection else { return }
-                let unexpected = active && status != .disconnecting
                 updateStatus()
-                if unexpected && status == .disconnected {
-                    connection.fetchLastDisconnectError { error in
-                        if let error {
-                            Task { @MainActor in
-                                if !active { message = error.localizedDescription }
-                            }
-                        }
-                    }
-                }
             }
         }
     }
@@ -131,7 +146,7 @@ struct ConnectionView: View {
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
-            .disabled(busy || status == .disconnecting || (!active && (credentials == nil || !preferencesLoaded)))
+            .disabled(busy || status == .disconnecting || (!active && (credentials == nil || !preferences.loaded)))
             #if !targetEnvironment(simulator)
             if !active && credentials == nil {
                 Text("This device needs \(exit.provider) access from your Mac.")
@@ -143,7 +158,18 @@ struct ConnectionView: View {
     }
 
     private func updateStatus() {
+        let unexpected = active && status != .disconnecting
         status = manager?.connection.status ?? .invalid
+        if unexpected && status == .disconnected, let connection = manager?.connection {
+            connection.fetchLastDisconnectError { error in
+                guard let error else { return }
+                Task { @MainActor in
+                    if !active && connection === manager?.connection {
+                        message = error.localizedDescription
+                    }
+                }
+            }
+        }
         if active, let configuration = manager?.protocolConfiguration as? NETunnelProviderProtocol,
            let selected = configuration.providerConfiguration?["region"] as? String {
             region = selected
@@ -168,21 +194,20 @@ struct ConnectionView: View {
 
     private func reload() async {
         guard !busy else { return }
-        busy = true
-        preferencesLoaded = false
-        message = nil
-        defer { busy = false }
         #if !targetEnvironment(simulator)
         do {
-            manager = try await NETunnelProviderManager.loadAllFromPreferences().first {
-                ($0.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == providerIdentifier
+            if !preferences.loaded { message = nil }
+            try await preferences.loadIfNeeded {
+                try await NETunnelProviderManager.loadAllFromPreferences().first {
+                    ($0.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == providerIdentifier
+                }
             }
-            preferencesLoaded = true
+            guard preferences.loaded else { return }
             updateStatus()
         } catch { message = error.localizedDescription }
         #endif
         do {
-            locations = try Location.bundled()
+            if locations.isEmpty { locations = try Location.bundled() }
             if !active && selection == nil { selectDefault() }
             let transfer = FileManager.default.temporaryDirectory.appending(path: "access.json")
             if FileManager.default.fileExists(atPath: transfer.path) {
@@ -196,7 +221,7 @@ struct ConnectionView: View {
     }
 
     private func connect() async {
-        guard preferencesLoaded, !busy, !active, let exit = credentials else { return }
+        guard preferences.loaded, !busy, !active, let exit = credentials else { return }
         busy = true
         defer { busy = false }
         message = nil
@@ -211,7 +236,7 @@ struct ConnectionView: View {
         do {
             try await tunnel.saveToPreferences()
             try await tunnel.loadFromPreferences()
-            manager = tunnel
+            preferences.manager = tunnel
             try tunnel.connection.startVPNTunnel()
             updateStatus()
         } catch {

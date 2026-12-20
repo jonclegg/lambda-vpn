@@ -108,3 +108,7 @@ Cloud exits. [Build and sign the app](ios/README.md), which includes
 the Mac's locations. Provision dedicated VPN-only keys once from the Mac
 to the paired device. No file selection or hourly transfer is needed. There is no new service to run. Existing compute and data
 rates apply while connected. Local builds and offline tests cost $0.
+
+Returning to Lambda VPN now checks the existing connection without putting
+the button back into setup mode. Install the updated app to get this change.
+No credential transfer, cloud changes or additional charges are required.

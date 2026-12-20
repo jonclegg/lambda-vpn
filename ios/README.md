@@ -37,3 +37,14 @@ From this directory run `xcodebuild -scheme LambdaVPN -destination 'platform=iOS
 For device testing, compare public IP before, during and after each provider,
 check DNS and IPv6 routing, switch between Wi-Fi and cellular and verify
 disconnect and reconnection. Live connections use billable cloud resources.
+
+## Check VPN status
+
+Returning to the app reads the current iOS VPN connection. The app reloads
+VPN preferences when the configuration changes. On Face ID devices, look
+at the top of Control Center for additional indicators. See
+[Apple's iPhone status icon guide](https://support.apple.com/guide/iphone/learn-the-meaning-of-iphone-status-icons-iphef7bb57dc/ios).
+
+For a device regression check, return from another app repeatedly while
+connected. Disconnect should stay available without a Preparing message.
+Then disconnect in system settings and return. The app should show Connect.
