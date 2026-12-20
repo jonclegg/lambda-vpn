@@ -38,7 +38,7 @@ struct MobileExit: Codable {
     func valid(region: String) -> Bool {
         guard Location(country: country, provider: provider, url: url).valid(region: region) else { return false }
         if provider == "AWS" {
-            return [accessKeyId, secretAccessKey].allSatisfy { $0?.isEmpty == false }
+            return accessKeyId?.hasPrefix("AKIA") == true && secretAccessKey?.isEmpty == false
         }
         return googleKey?.wholeMatch(of: /[A-Za-z0-9_+=\/-]{32,256}/) != nil
             && serviceAccount?.hasSuffix(".iam.gserviceaccount.com") == true

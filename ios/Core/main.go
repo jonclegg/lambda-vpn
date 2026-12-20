@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+	"net/http"
 	"net/netip"
 	"runtime/debug"
 	"sync"
@@ -23,10 +24,18 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/jonclegg/lambda-vpn/internal/session"
 	"github.com/jonclegg/lambda-vpn/internal/stack"
+	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/jwt"
 )
 
 func main() {}
+
+// The JWT library uses PostForm without propagating the setup context.
+type tokenTransport struct{ setup context.Context }
+
+func (transport tokenTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	return http.DefaultTransport.RoundTrip(request.WithContext(transport.setup))
+}
 
 type exit struct {
 	Provider, URL, GoogleKey, ServiceAccount, PrivateKey, AccessKeyID, SecretAccessKey string
@@ -68,7 +77,8 @@ func (d *device) run(data []byte, region string) error {
 		identity := jwt.Config{Email: location.ServiceAccount, PrivateKey: []byte(location.PrivateKey),
 			TokenURL: "https://oauth2.googleapis.com/token", PrivateClaims: map[string]any{"target_audience": location.URL}, UseIDToken: true}
 		configuration.GoogleToken = func(ctx context.Context) (string, error) {
-			token, err := identity.TokenSource(ctx).Token()
+			client := &http.Client{Transport: tokenTransport{ctx}, Timeout: 20 * time.Second}
+			token, err := identity.TokenSource(context.WithValue(ctx, oauth2.HTTPClient, client)).Token()
 			if err != nil {
 				return "", err
 			}

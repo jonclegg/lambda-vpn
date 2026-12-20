@@ -7,6 +7,8 @@ import tempfile
 
 
 def export(config, aws, google):
+    if aws and (not aws["AccessKeyId"].startswith("AKIA") or "SessionToken" in aws):
+        raise ValueError("Use a dedicated IAM user key for the device")
     exits = {}
     for region, entry in config["Exits"].items():
         provider = entry.get("Provider", "AWS")

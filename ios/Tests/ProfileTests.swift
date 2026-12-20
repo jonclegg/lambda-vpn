@@ -4,7 +4,7 @@ import XCTest
 final class ProfileTests: XCTestCase {
     let profile = """
     {"exits":{"eu-north-1":{"country":"Sweden","provider":"AWS","url":"https://abc.lambda-url.eu-north-1.on.aws/",
-    "accessKeyId":"id","secretAccessKey":"secret"},
+    "accessKeyId":"AKIAexample","secretAccessKey":"secret"},
     "europe-north1":{"country":"Finland","provider":"Google Cloud","url":"https://vpn-123.europe-north1.run.app",
     "googleKey":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","serviceAccount":"vpn@test.iam.gserviceaccount.com","privateKey":"-----BEGIN PRIVATE KEY-----"}}}
     """
@@ -50,6 +50,8 @@ final class ProfileTests: XCTestCase {
     }
 
     func testRejectsUntrustedHostsAndMissingCredentials() {
+        let temporary = profile.replacingOccurrences(of: "AKIAexample", with: "ASIAexample")
+        XCTAssertThrowsError(try MobileProfile.decode(Data(temporary.utf8)))
         for field in [".run.app", ".on.aws", "secretAccessKey", "serviceAccount", "privateKey"] {
             let invalid = profile.replacingOccurrences(of: field, with: "invalid")
             XCTAssertThrowsError(try MobileProfile.decode(Data(invalid.utf8)))
