@@ -70,6 +70,7 @@ targets:
     type: bundle.ui-testing
     platform: iOS
     sources: [UITests]
+    postBuildScripts: *bundleLocations
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: com.jonclegg.LambdaVPN.MapTests
       GENERATE_INFOPLIST_FILE: YES

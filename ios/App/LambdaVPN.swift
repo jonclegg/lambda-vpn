@@ -212,6 +212,7 @@ struct ConnectionView: View {
                     }
                     .frame(minHeight: 44).contentShape(Rectangle())
                 }
+                .accessibilityIdentifier("exitLocation")
                 .accessibilityHint("Choose an exit location")
                 .disabled(locked)
                 Divider()
@@ -239,6 +240,7 @@ struct ConnectionView: View {
                     }
                     .frame(minHeight: 44).contentShape(Rectangle())
                 }
+                .accessibilityIdentifier("exitProvider")
                 .disabled(locked || providers.count < 2)
                 #if !targetEnvironment(simulator)
                 if !active && credentials == nil {
