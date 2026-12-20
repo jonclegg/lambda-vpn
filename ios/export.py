@@ -27,10 +27,13 @@ def aws_access(profile, role, regions):
         {"Effect": "Allow", "Resource": resources, "Action": "lambda:InvokeFunction",
          "Condition": {"Bool": {"lambda:InvokedViaFunctionUrl": "true"}}}
     ]}
+    session_policy = json.dumps(policy, separators=(",", ":"))
+    if len(session_policy) > 2048:
+        raise ValueError("Too many AWS regions for a single STS session policy. Reduce the region list.")
     result = subprocess.check_output([
         "aws", "--profile", profile, "--region", regions[0], "--no-cli-pager",
         "sts", "assume-role", "--role-arn", role, "--role-session-name", "lambda-vpn-ios",
-        "--duration-seconds", "3600", "--policy", json.dumps(policy, separators=(",", ":")),
+        "--duration-seconds", "3600", "--policy", session_policy,
         "--output", "json"])
     credentials = json.loads(result)["Credentials"]
     date = datetime.fromisoformat(credentials["Expiration"].replace("Z", "+00:00"))

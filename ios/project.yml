@@ -24,6 +24,7 @@ targets:
         CFBundleDisplayName: Lambda VPN
         ProfileGroup: $(AppIdentifierPrefix)com.jonclegg.LambdaVPN
         UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight, UIInterfaceOrientationPortraitUpsideDown]
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
     dependencies:

@@ -44,6 +44,13 @@ class ExportTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Invalid AWS region"):
             export({"Exits": {"*": {}}}, ROLE, False)
 
+    @patch("ios.export.subprocess.check_output")
+    def test_oversized_policy(self, command):
+        regions = {f"eu-north-{number}": {} for number in range(25)}
+        with self.assertRaisesRegex(ValueError, "Too many AWS regions"):
+            export({"Exits": regions, "AWSProfile": "vpn"}, ROLE, False)
+        command.assert_not_called()
+
     def test_private_file(self):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "profile.json"

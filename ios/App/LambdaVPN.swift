@@ -17,6 +17,7 @@ struct ConnectionView: View {
     @State private var status = NEVPNStatus.invalid
     @State private var busy = false
     @State private var preferencesLoaded = false
+    @State private var pendingImport: URL?
     @State private var importing = false
     @State private var message: String?
 
@@ -95,21 +96,11 @@ struct ConnectionView: View {
             .navigationTitle("Lambda VPN")
             .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
                 do {
-                    let url = try result.get()
-                    guard !active && !busy else { return }
-                    let scoped = url.startAccessingSecurityScopedResource()
-                    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                    let data = try Data(contentsOf: url)
-                    let candidate = try MobileProfile.decode(data)
-                    guard candidate.exits.values.contains(where: { $0.expires > Date() }) else {
-                        message = "This profile has expired. Export a new one on your Mac."
-                        return
-                    }
-                    try ProfileStore.save(data)
-                    selectProfile(candidate)
-                    message = nil
+                    pendingImport = try result.get()
+                    importWhenReady()
                 } catch { message = error.localizedDescription }
             }
+            .onChange(of: busy) { importWhenReady() }
             .task(id: phase) {
                 if phase == .active && !busy { await reload() }
             }
@@ -129,6 +120,28 @@ struct ConnectionView: View {
                 }
             }
         }
+    }
+
+    private func importWhenReady() {
+        guard !busy, let url = pendingImport else { return }
+        pendingImport = nil
+        guard !active else {
+            message = "Disconnect before replacing your profile."
+            return
+        }
+        do {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            let data = try Data(contentsOf: url)
+            let candidate = try MobileProfile.decode(data)
+            guard candidate.exits.values.contains(where: { $0.expires > Date() }) else {
+                message = "This profile has expired. Export a new one on your Mac."
+                return
+            }
+            try ProfileStore.save(data)
+            selectProfile(candidate)
+            message = nil
+        } catch { message = error.localizedDescription }
     }
 
     private func locations(_ profile: MobileProfile, provider: String) -> [(key: String, value: MobileExit)] {
