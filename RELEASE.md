@@ -100,3 +100,25 @@ No installation, cloud changes or additional costs.
 
 The README keeps heading dividers clear of the Mac menu screenshot.
 No installation, cloud changes or added cost.
+
+# 2026-12-20 · [PR #14](https://github.com/jonclegg/lambda-vpn/pull/14)
+
+The new iOS 17+ app connects iPhone and iPad to existing AWS and Google
+Cloud exits. [Build and sign the app](ios/README.md), which includes
+the Mac's locations. Provision dedicated VPN-only keys once from the Mac
+to the paired device. No file selection or hourly transfer is needed. There is no new service to run. Existing compute and data
+rates apply while connected. Local builds and offline tests cost $0.
+
+Returning to Lambda VPN now checks the existing connection without putting
+the button back into setup mode. Install the updated app to get this change.
+No credential transfer, cloud changes or additional charges are required.
+
+The new iOS screen shows an offline regional map. Tap a nearby marker
+or the country name to select a location. The marker turns green when
+iOS reports a connection. Reduce Motion disables map transitions. Install
+the app update to use this screen. Cloud usage and rates are unchanged.
+
+The iOS Connect button now stays at full contrast during setup. Cancel
+remains available until the tunnel connects. Reconnecting to the same
+enabled exit reuses its saved settings. Install the update to get the
+change. No cloud changes or additional charges are required.

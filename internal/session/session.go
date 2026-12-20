@@ -30,6 +30,8 @@ import (
 )
 
 type Config struct {
+	AWSKey               aws.Credentials
+	GoogleToken          func(context.Context) (string, error)
 	UID                  int
 	AWSProfile, AWSCLI   string
 	GoogleCLI, GoogleKey string
@@ -88,6 +90,9 @@ func (c Config) userCommand(ctx context.Context, args ...string) ([]byte, error)
 }
 
 func (c Config) credentials(ctx context.Context) (aws.Credentials, error) {
+	if c.AWSKey.HasKeys() {
+		return c.AWSKey, nil
+	}
 	if err := ValidateAWS(c.AWSProfile, c.AWSCLI); err != nil {
 		return aws.Credentials{}, err
 	}
@@ -106,7 +111,7 @@ func (c Config) credentials(ctx context.Context) (aws.Credentials, error) {
 func (c Config) open(ctx context.Context) (*link, error) {
 	setup, finish := context.WithTimeout(ctx, 25*time.Second)
 	defer finish()
-	if c.GoogleCLI != "" {
+	if c.isGoogle() {
 		return c.openGoogle(setup)
 	}
 	key, err := c.credentials(setup)
@@ -186,7 +191,7 @@ func (s *Session) Dial(ctx context.Context, network, address string) (net.Conn, 
 		return nil, net.ErrClosed
 	}
 	connection, err := current.dial(ctx, network, address)
-	if err == nil || ctx.Err() != nil || s.config.GoogleCLI != "" {
+	if err == nil || ctx.Err() != nil || s.config.isGoogle() {
 		return connection, err
 	}
 	// Retry only setup, before any user bytes have been sent. The exit answers
@@ -252,7 +257,7 @@ func (s *Session) run(ctx context.Context, rolled func(), open func(context.Cont
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-disconnected:
-			if s.config.GoogleCLI != "" || time.Since(lastRecovery) < 30*time.Second {
+			if s.config.isGoogle() || time.Since(lastRecovery) < 30*time.Second {
 				return errors.New("exit connection closed")
 			}
 			disconnected = nil

@@ -15,6 +15,8 @@
 
 ## Get started
 
+For iPhone and iPad, see the [iOS app and device setup](ios/README.md).
+
 <img align="right" src="docs/menu.png" width="300" alt="Lambda VPN menu with AWS selected, Sweden checked and the VPN off">
 
 ### First install

@@ -9,6 +9,7 @@ require (
 	github.com/pion/stun/v3 v3.1.7
 	github.com/quic-go/quic-go v0.66.0
 	golang.org/x/net v0.63.0
+	golang.org/x/oauth2 v0.38.0
 	gvisor.dev/gvisor v0.0.0-20261219030908-6fcb1ebe3be3
 )
 
