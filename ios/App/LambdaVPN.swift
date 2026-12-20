@@ -36,7 +36,7 @@ final class VPNPreferences {
 }
 
 struct ConnectionState {
-    enum Startup { case idle, saving, cancelled, awaitingStatus }
+    enum Startup { case idle, saving, cancelled, awaitingStatus, cancellingStart, stopping }
     private(set) var startup = Startup.idle
     private(set) var status = NEVPNStatus.invalid
 
@@ -64,6 +64,11 @@ struct ConnectionState {
         startup = .awaitingStatus
     }
 
+    mutating func stop() {
+        startup = startup == .awaitingStatus ? .cancellingStart : .stopping
+        status = .disconnecting
+    }
+
     mutating func finishStartup() {
         startup = .idle
     }
@@ -71,7 +76,11 @@ struct ConnectionState {
     mutating func receive(_ value: NEVPNStatus) {
         // The manager can still report its pre-start value when startVPNTunnel returns.
         guard !saving else { return }
-        if startup == .awaitingStatus && (value == .invalid || value == .disconnected) { return }
+        if startup == .awaitingStatus || startup == .cancellingStart {
+            if value == .invalid || value == .disconnected { return }
+            if startup == .cancellingStart { startup = .stopping }
+        }
+        if startup == .stopping && value != .invalid && value != .disconnected { return }
         startup = .idle
         status = value
     }
@@ -171,10 +180,15 @@ struct ConnectionView: View {
             }
             .sensoryFeedback(.success, trigger: connected) { _, current in current && phase == .active }
             .task(id: connectionState.startup) {
-                guard connectionState.startup == .awaitingStatus else { return }
+                let pending = connectionState.startup
+                guard pending == .awaitingStatus || pending == .cancellingStart || pending == .stopping else { return }
                 // Reconcile a missing notification without delaying normal status updates.
                 do { try await Task.sleep(for: .seconds(2)) } catch { return }
-                guard !Task.isCancelled, connectionState.startup == .awaitingStatus else { return }
+                guard !Task.isCancelled, connectionState.startup == pending else { return }
+                if pending == .cancellingStart {
+                    updateStatus()
+                    guard connectionState.startup == pending else { return }
+                }
                 connectionState.finishStartup()
                 updateStatus()
             }
@@ -319,9 +333,8 @@ struct ConnectionView: View {
                     if busy {
                         connectionState.cancelSave()
                     } else if active {
-                        connectionState.finishStartup()
+                        connectionState.stop()
                         manager?.connection.stopVPNTunnel()
-                        updateStatus()
                     } else {
                         Task { await connect() }
                     }
@@ -351,7 +364,12 @@ struct ConnectionView: View {
 
     private func updateStatus() {
         let unexpected = active && status != .disconnecting
-        connectionState.receive(manager?.connection.status ?? .invalid)
+        let cancellingStart = connectionState.startup == .cancellingStart
+        let reported = manager?.connection.status ?? .invalid
+        connectionState.receive(reported)
+        if cancellingStart && connectionState.startup == .stopping && reported != .disconnecting {
+            manager?.connection.stopVPNTunnel()
+        }
         if unexpected && status == .disconnected, let connection = manager?.connection {
             connection.fetchLastDisconnectError { error in
                 guard let error else { return }

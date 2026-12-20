@@ -14,7 +14,7 @@ final class MapTests: XCTestCase {
         func selectSweden() {
             country.tap()
             XCTAssertTrue(app.navigationBars["Exit location"].waitForExistence(timeout: 3))
-            app.buttons["Sweden"].tap()
+            app.collectionViews.buttons["Sweden"].tap()
             XCTAssertTrue(app.staticTexts["Stockholm"].waitForExistence(timeout: 3))
         }
         selectSweden()

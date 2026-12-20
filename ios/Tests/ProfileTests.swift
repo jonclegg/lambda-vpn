@@ -186,3 +186,21 @@ final class ConnectionStateTests: XCTestCase {
         XCTAssertEqual(state.status, .disconnecting)
     }
 }
+
+extension ConnectionStateTests {
+    func testCancelBeforeFirstStatusKeepsControlsLocked() {
+        var state = ConnectionState()
+        state.begin()
+        state.started()
+        state.stop()
+        state.receive(.disconnected)
+        XCTAssertEqual(state.startup, .cancellingStart)
+        XCTAssertTrue(state.active)
+        state.receive(.connecting)
+        XCTAssertEqual(state.startup, .stopping)
+        state.receive(.connected)
+        XCTAssertEqual(state.status, .disconnecting)
+        state.receive(.disconnected)
+        XCTAssertEqual(state.actionTitle, "Connect")
+    }
+}
